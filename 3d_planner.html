@@ -1535,7 +1535,7 @@ function nearestOnEdge(edges, px, py, tol, check = true) { // the nearest point 
 }
 // A point for a drawing tool on the plane z = zp: a corner, a midpoint or an edge, then a line along an axis from `from`,
 // alignment with a corner, and the grid.
-function drawSnap(e, zp, from, excl) {
+function drawSnap(e, zp, from, excl, prev) {
   const ray = setRay(e), P = planeHit(ray, zp); if (!P) return null;
   const px = lastPx.x, py = lastPx.y, G = staticGeom(excl), tol = 11;
   let best = null, bd = tol;
@@ -1544,7 +1544,21 @@ function drawSnap(e, zp, from, excl) {
   if (best) return {...best, guides: []};
   let x = P[0], y = P[1], label = '', guides = [];
   const wpp = worldPerPx([x, y, zp]);
-  if (from) { // along the axes from the last point
+  if (from && prev) { // perpendicular to the segment before this one, from where it ends
+    const sx = from[0] - prev[0], sy = from[1] - prev[1], sl = Math.hypot(sx, sy);
+    if (sl > 1e-6) {
+      const ux = sx / sl, uy = sy / sl, perp = [-uy, ux];
+      const dx = x - from[0], dy = y - from[1], L = Math.hypot(dx, dy);
+      if (L > 1e-6) {
+        const along = dx * ux + dy * uy, across = dx * perp[0] + dy * perp[1];
+        if (Math.abs(along) < L * Math.sin(8 * Math.PI / 180)) {
+          x = from[0] + perp[0] * across; y = from[1] + perp[1] * across;
+          label = 'Perpendicular'; guides.push([[from[0], from[1], zp], [x, y, zp], '#2f9e44']);
+        }
+      }
+    }
+  }
+  if (!label && from) { // along the axes from the last point
     const dx = x - from[0], dy = y - from[1], L = Math.hypot(dx, dy);
     if (L > 1e-6) {
       if (Math.abs(dy) < L * Math.sin(8 * Math.PI / 180)) { y = from[1]; label = 'On the red axis'; guides.push([[from[0], from[1], zp], [x, y, zp], AXC.x]); }
@@ -1595,7 +1609,7 @@ function selfCross(ring) {
 }
 function drawMove(e) {
   if (!draw) { const pl = drawPlane(e), s = drawSnap(e, pl.z, null); snapNow = s; if (s) showTip(s.label || '', lastPx.x, lastPx.y); else hideTip(); invalidate(); return; }
-  const s = drawSnap(e, draw.zp, draw.pts[draw.pts.length - 1], null); snapNow = s;
+  const s = drawSnap(e, draw.zp, draw.pts[draw.pts.length - 1], null, draw.pts.length > 1 ? draw.pts[draw.pts.length - 2] : null); snapNow = s;
   if (!s) return;
   draw.cur = s.p;
   if (draw.kind === 'rect') {
@@ -1612,7 +1626,7 @@ function drawMove(e) {
   invalidate();
 }
 function drawClick(e) {
-  const pl = draw ? {z: draw.zp} : drawPlane(e), s = drawSnap(e, pl.z, draw && draw.pts[draw.pts.length - 1], null);
+  const pl = draw ? {z: draw.zp} : drawPlane(e), s = drawSnap(e, pl.z, draw && draw.pts[draw.pts.length - 1], null, draw && draw.pts.length > 1 ? draw.pts[draw.pts.length - 2] : null);
   if (!s) return;
   if (tool === 'rect' || tool === 'oval') {
     if (!draw) { draw = {kind: 'rect', oval: tool === 'oval', pts: [s.p], zp: pl.z, buf: '', cur: s.p}; return invalidate(); }
@@ -3354,7 +3368,7 @@ function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >
 // ---------- snapping to the outline, the rooms and the grid ----------
 // Corners and edges first. Then, away from them: lined up with the previous point (ortho) or with a corner, and the grid. Shift forces
 // ortho from the previous point; with a rectangle or an oval it makes a square or a circle.
-function snap2(e, from) {
+function snap2(e, from, prev) {
   const rc = c2.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top, w = s2w(px, py), g = curFloor2();
   if (!g) return {p: w, label: '', guides: []};
   const shapes = [outlineOf(g.z), ...roomsOn(g.z).map(roomShape), ...belowShapes(g)], tol = 10 / v2.s, at = 7 / v2.s, ver = [];
@@ -3369,6 +3383,20 @@ function snap2(e, from) {
         if (dd < bd) { bd = dd; best = q; label = 'On edge'; }
       } }
     if (best) return {p: [r6(best[0]), r6(best[1])], label, guides: []};
+  }
+  if (!ortho && from && prev) { // perpendicular to the segment before this one, from where it ends
+    const sx = from[0] - prev[0], sy = from[1] - prev[1], sl = Math.hypot(sx, sy);
+    if (sl > 1e-6) {
+      const ux = sx / sl, uy = sy / sl, perp = [-uy, ux];
+      const dx = w[0] - from[0], dy = w[1] - from[1], L = Math.hypot(dx, dy);
+      if (L > 1e-6) {
+        const along = dx * ux + dy * uy, across = dx * perp[0] + dy * perp[1];
+        if (Math.abs(along) < L * Math.sin(8 * Math.PI / 180)) {
+          const px2 = from[0] + perp[0] * across, py2 = from[1] + perp[1] * across;
+          return {p: [r6(px2), r6(py2)], label: 'Perpendicular', guides: [[from, [px2, py2]]]};
+        }
+      }
+    }
   }
   let x = w[0], y = w[1], label = '', rx = null, ry = null;
   if (ortho) { if (Math.abs(x - from[0]) >= Math.abs(y - from[1])) { y = from[1]; ry = from; } else { x = from[0]; rx = from; } label = 'Ortho'; }
@@ -3448,10 +3476,10 @@ function paintRoom2(r) {
 function finishPen2() {
   const d = v2.draw; if (!d) return;
   if (d.pts.length < 3) { status('A room needs at least three corners.', true); return; }
-  v2.draw = null; addRoom2(d.pts.map(p => [p[0], p[1]]));
+  v2.draw = null; showVcb(null); addRoom2(d.pts.map(p => [p[0], p[1]]));
 }
 function finishBox2(b) {
-  const d = v2.draw, a = d.pts[0]; v2.draw = null;
+  const d = v2.draw, a = d.pts[0]; v2.draw = null; showVcb(null);
   if (Math.abs(b[0] - a[0]) < 0.05 || Math.abs(b[1] - a[1]) < 0.05) { status('The room is too small.', true); render2(); return; }
   addRoom2(d.kind === 'oval' ? ovalRing(a, b) : rectRing(a, b));
 }
@@ -3546,31 +3574,57 @@ c2.addEventListener('wheel', e => {
   v2.s = Math.max(0.2, Math.min(2000, v2.s * f)); const q = w2s(w); v2.cx += (q[0] - (e.clientX - rc.left)) / v2.s; v2.cy -= (q[1] - (e.clientY - rc.top)) / v2.s; render2();
 }, {passive: false});
 const fromPt2 = () => { const d = v2.draw; if (!d) return null; if (d.kind === 'rect' || d.kind === 'oval') return d.pts[0]; return d.pts.length ? d.pts[d.pts.length - 1] : null; };
+const prevPt2 = () => { const d = v2.draw; if (!d || d.kind === 'rect' || d.kind === 'oval' || d.pts.length < 2) return null; return d.pts[d.pts.length - 2]; };
 function squareTo2(p, from, e) { if (!e.shiftKey || !from) return p; const s = Math.max(Math.abs(p[0] - from[0]), Math.abs(p[1] - from[1])); return [r6(from[0] + Math.sign(p[0] - from[0] || 1) * s), r6(from[1] + Math.sign(p[1] - from[1] || 1) * s)]; }
 const shapeKind2 = () => v2.draw && (v2.draw.kind === 'rect' || v2.draw.kind === 'oval');
 c2.addEventListener('pointerdown', e => {
   hideTip(); closePops();
   if (e.button === 1 || e.button === 2) { v2.pan = {x: e.clientX, y: e.clientY, cx: v2.cx, cy: v2.cy}; c2.setPointerCapture(e.pointerId); e.preventDefault(); return; }
   if (e.button !== 0) return;
-  const from = fromPt2(), s = snap2(e, shapeKind2() ? null : from), p = shapeKind2() ? squareTo2(s.p, from, e) : s.p; v2.snap = s; v2.down = {x: e.clientX, y: e.clientY, started: false};
+  const from = fromPt2(), prev = prevPt2(), s = snap2(e, shapeKind2() ? null : from, prev), p = shapeKind2() ? squareTo2(s.p, from, e) : s.p; v2.snap = s; v2.down = {x: e.clientX, y: e.clientY, started: false};
   if (tool === 'select') { const r = roomAt(p); if (e.shiftKey || e.ctrlKey) { if (r) v2.sel.has(r.id) ? v2.sel.delete(r.id) : v2.sel.add(r.id); } else v2.sel = r ? new Set([r.id]) : new Set(); schedulePanel(); }
   else if (tool === 'paint') { const r = roomAt(p); if (r) paintRoom2(r); }
   else if (tool === 'fill') fillAt2(p);
   else if (tool === 'divide') { const d = v2.draw; if (d && d.kind === 'divide') { const last = d.pts[d.pts.length - 1]; if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) * v2.s > 3) d.pts.push(p); } }
-  else if (tool === 'rect' || tool === 'oval') { if (!v2.draw) { v2.draw = {kind: tool, pts: [p], cur: p}; v2.down.started = true; } else finishBox2(p); }
+  else if (tool === 'rect' || tool === 'oval') { if (!v2.draw) { v2.draw = {kind: tool, pts: [p], cur: p, buf: ''}; v2.down.started = true; } else finishBox2(p); }
   else if (tool === 'pencil') {
-    if (!v2.draw) v2.draw = {kind: 'pencil', pts: [p], cur: p};
+    if (!v2.draw) v2.draw = {kind: 'pencil', pts: [p], cur: p, buf: ''};
     else { const f = w2s(v2.draw.pts[0]), rc = c2.getBoundingClientRect(); if (v2.draw.pts.length >= 3 && Math.hypot(f[0] - (e.clientX - rc.left), f[1] - (e.clientY - rc.top)) < 12) finishPen2(); else { const last = v2.draw.pts[v2.draw.pts.length - 1]; if (Math.hypot(p[0] - last[0], p[1] - last[1]) * v2.s > 3) v2.draw.pts.push(p); } }
   }
   render2();
 });
 c2.addEventListener('pointermove', e => {
   if (v2.pan) { v2.cx = v2.pan.cx - (e.clientX - v2.pan.x) / v2.s; v2.cy = v2.pan.cy + (e.clientY - v2.pan.y) / v2.s; render2(); return; }
-  const from = fromPt2(), s = snap2(e, shapeKind2() ? null : from); v2.snap = s;
+  const from = fromPt2(), s = snap2(e, shapeKind2() ? null : from, prevPt2()); v2.snap = s;
   if (v2.draw) v2.draw.cur = shapeKind2() ? squareTo2(s.p, from, e) : s.p;
   v2.hover = tool === 'fill' ? emptyAt(s.p) : null;
+  showVcb2(s);
   render2();
 });
+// the value control box, for a room drawn in 2D: as drawMove shows it in 3D
+function showVcb2(s) {
+  const d = v2.draw; if (!d) { showVcb(null); return; }
+  if (d.kind === 'rect' || d.kind === 'oval') {
+    const a = d.pts[0], cur = d.cur || s.p, w = cur[0] - a[0], h = cur[1] - a[1];
+    if (!d.buf) showVcb('Width, depth', `${dl(Math.abs(w), 2)}, ${dl(Math.abs(h), 2)}`);
+  } else {
+    const a = d.pts[d.pts.length - 1], cur = d.cur || s.p, L = Math.hypot(cur[0] - a[0], cur[1] - a[1]);
+    if (!d.buf) showVcb('Length', dl(L, 2));
+  }
+}
+function drawTyped2() {
+  const d = v2.draw; if (!d || !d.buf) return false;
+  const nums = d.buf.split(/[,;x*]/).map(typedLen), last = d.pts[d.pts.length - 1], cur = d.cur || last;
+  if (d.kind === 'rect' || d.kind === 'oval') {
+    const a = d.pts[0], w = nums[0], h = nums.length > 1 ? nums[1] : nums[0];
+    if (!w || !h) return false;
+    const sx = (cur[0] - a[0]) < 0 ? -1 : 1, sy = (cur[1] - a[1]) < 0 ? -1 : 1;
+    d.buf = ''; finishBox2([a[0] + sx * Math.abs(w), a[1] + sy * Math.abs(h)]); return true;
+  }
+  const L = nums[0]; if (!L) return false;
+  let dx = cur[0] - last[0], dy = cur[1] - last[1]; const m = Math.hypot(dx, dy) || 1;
+  d.pts.push([r6(last[0] + dx / m * L), r6(last[1] + dy / m * L)]); d.buf = ''; render2(); return true;
+}
 c2.addEventListener('pointerup', e => {
   if (v2.pan) { v2.pan = null; return; }
   const d = v2.draw, dn = v2.down; v2.down = null;
@@ -3597,13 +3651,31 @@ const HINTS2 = {
 function setTool2(t) {
   v2.draw = null; tool = t; showTypesPop(t === 'paint'); syncRail();
   $('hint').textContent = HINTS2[t] || ''; v2.hover = null; c2.style.cursor = t === 'select' ? 'default' : t === 'paint' ? CUR.paint : 'crosshair';
-  hideTip(); render2();
+  hideTip(); showVcb(null); render2();
 }
 function handleKey2(e) {
   const k = e.key.toLowerCase();
-  if (e.key === 'Escape') { if (v2.draw && v2.draw.kind === 'divide') { v2.draw = null; setTool2('select'); return; } if (v2.draw) v2.draw = null; else if (v2.sel.size) v2.sel = new Set(); else setTool2('select'); schedulePanel(); render2(); return; }
-  if (e.key === 'Enter') { if (v2.draw && v2.draw.kind === 'pencil') finishPen2(); else if (v2.draw && v2.draw.kind === 'divide') finishDivide2(); return; }
-  if (e.key === 'Backspace' && v2.draw) { e.preventDefault(); v2.draw.pts.pop(); if (!v2.draw.pts.length) v2.draw = null; render2(); return; }
+  if (e.key === 'Escape') {
+    if (v2.draw && v2.draw.buf) { v2.draw.buf = ''; showVcb(null); render2(); return; }
+    if (v2.draw && v2.draw.kind === 'divide') { v2.draw = null; setTool2('select'); return; }
+    if (v2.draw) { v2.draw = null; showVcb(null); } else if (v2.sel.size) v2.sel = new Set(); else setTool2('select');
+    schedulePanel(); render2(); return;
+  }
+  if (e.key === 'Enter') {
+    if (v2.draw && v2.draw.buf) { drawTyped2(); return; }
+    if (v2.draw && v2.draw.kind === 'pencil') finishPen2(); else if (v2.draw && v2.draw.kind === 'divide') finishDivide2();
+    return;
+  }
+  // typed values for the room being drawn: width, depth for a rectangle or an oval; length for the pen, added as its next point
+  if (v2.draw && (v2.draw.kind === 'rect' || v2.draw.kind === 'oval' || v2.draw.kind === 'pencil')) {
+    const ok = v2.draw.kind === 'pencil' ? /^[0-9.,;-]$/ : /^[0-9.,;xX*]$/;
+    if (ok.test(e.key)) { e.preventDefault(); v2.draw.buf += e.key.toLowerCase() === 'x' ? ',' : e.key; showVcb(v2.draw.kind === 'pencil' ? 'Length' : 'Width, depth', v2.draw.buf, true); render2(); return; }
+  }
+  if (e.key === 'Backspace' && v2.draw) {
+    e.preventDefault();
+    if (v2.draw.buf) { v2.draw.buf = v2.draw.buf.slice(0, -1); showVcb(v2.draw.kind === 'pencil' ? 'Length' : 'Width, depth', v2.draw.buf, true); render2(); return; }
+    v2.draw.pts.pop(); if (!v2.draw.pts.length) { v2.draw = null; showVcb(null); } render2(); return;
+  }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteRooms2(); return; }
   if (k === 'b') return setTool2('rect');
   if (k === 'o') return setTool2('oval');

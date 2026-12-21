@@ -293,6 +293,7 @@ table.areas .sw{width:11px;height:11px;border-radius:2px;display:inline-block;ma
         <div class="row"><label for="oGrid">Show the horizontal grid</label><input type="checkbox" class="switch" id="oGrid"></div>
         <div class="row"><label for="oSketch">Sketchy edges <span class="unit" style="margin:0">(edges run a little past the corners)</span></label><input type="checkbox" class="switch" id="oSketch"></div>
         <div class="row"><label for="oLabels">Show names and areas</label><input type="checkbox" class="switch" id="oLabels"></div>
+        <div class="row"><label for="oBelow">Show the floor below, in 2D</label><input type="checkbox" class="switch" id="oBelow"></div>
         <p class="hint2">Transparency applies to spaces that have no transparency of their own. Orbit with the middle mouse button (or Space and drag), pan with the right one, zoom with the wheel.</p></div>
       <div id="fly" hidden></div>
       <div id="rail"></div>
@@ -787,7 +788,7 @@ const fmtN = (v, d = 0) => v.toLocaleString('en-US', {minimumFractionDigits: d, 
 const OV = 1e-3; // m³ of overlap that makes one space intrude another
 
 const FT = 3.280839895; // feet in a metre. Everything is kept in metres; units show only on the screen and in what is typed
-const opt = {height: 3.048, snap: 0.0762, alpha: 0, storey: 3.048, labels: false, units: 'ip', area: 'total', ao: true, grid: true, sketch: false};
+const opt = {height: 3.048, snap: 0.0762, alpha: 0, storey: 3.048, labels: false, units: 'ip', area: 'total', ao: true, grid: true, sketch: false, belowGuide: true};
 const uk = () => opt.units === 'si' ? 1 : FT, uL = () => opt.units === 'si' ? 'm' : 'ft', uA = () => opt.units === 'si' ? 'm²' : 'ft²', uV = () => opt.units === 'si' ? 'm³' : 'ft³';
 const dl = (m, d = 1) => fmt(m * uk(), d);                       // a length, in the display unit
 const da = (m2, d = 0) => fmtN(m2 * uk() * uk(), d);             // an area
@@ -2733,7 +2734,7 @@ $('csvBtn').onclick = () => spaces.length ? exportCSV() : status('Nothing to exp
 // settings, in the dialog of the gear button
 function syncSettings() {
   const k = uk(), r = (v, n = 3) => +(v * k).toFixed(n);
-  $('oHeight').value = r(opt.height); $('oSnap').value = r(opt.snap); $('oAlpha').value = Math.round(opt.alpha * 100); $('oAlphaN').value = Math.round(opt.alpha * 100); $('oLabels').checked = opt.labels; $('oAO').checked = !!opt.ao; $('oGrid').checked = !!opt.grid; $('oSketch').checked = !!opt.sketch;
+  $('oHeight').value = r(opt.height); $('oSnap').value = r(opt.snap); $('oAlpha').value = Math.round(opt.alpha * 100); $('oAlphaN').value = Math.round(opt.alpha * 100); $('oLabels').checked = opt.labels; $('oBelow').checked = opt.belowGuide !== false; $('oAO').checked = !!opt.ao; $('oGrid').checked = !!opt.grid; $('oSketch').checked = !!opt.sketch;
   for (const b of $('oArea').children) b.classList.toggle('on', b.dataset.area === opt.area);
   for (const b of $('oUnits').children) b.classList.toggle('on', b.dataset.units === opt.units);
   for (const s of document.querySelectorAll('.uL')) s.textContent = uL();
@@ -2748,6 +2749,7 @@ $('oLabels').addEventListener('change', e => { opt.labels = e.target.checked; sy
 $('oAO').addEventListener('change', e => { opt.ao = e.target.checked; syncSettings(); invalidate(); scheduleSave(); });
 $('oSketch').addEventListener('change', e => { opt.sketch = e.target.checked; for (const o of gmap.values()) o.key = null; syncScene(); syncSettings(); invalidate(); scheduleSave(); });
 $('oGrid').addEventListener('change', e => { opt.grid = e.target.checked; syncSettings(); invalidate(); scheduleSave(); });
+$('oBelow').addEventListener('change', e => { opt.belowGuide = e.target.checked; syncSettings(); invalidate(); scheduleSave(); });
 $('setPop').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.area) opt.area = b.dataset.area; else if (b.dataset.units) opt.units = b.dataset.units; else return;
@@ -3238,6 +3240,7 @@ function nextRoomName() { const names = new Set(rooms.map(r => r.name)); let n =
 const roomById = id => rooms.find(r => r.id === id);
 // The rooms of the floor below, shown on the floor you are on (dashed) as a guide: their corners and edges can be snapped to.
 function belowShapes(g) {
+  if (opt.belowGuide === false) return [];
   const fs = floors2(), i = fs.findIndex(f => near2(f.z, g.z));
   if (i < 1) return [];
   const out = []; for (const r of roomsOn(fs[i - 1].z)) { try { out.push(roomShape(r)); } catch (e) { /* skip */ } }

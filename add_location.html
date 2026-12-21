@@ -1,0 +1,2046 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Context</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* Styling follows the Trimble Modus palette and conventions, as in envelope_energy.html */
+:root{
+  --blue-dark:#0e416c; --trimble-blue:#0063a3; --blue-hover:#004f83; --blue-light:#217cbb; --blue-pale:#dcedf9;
+  --gray:#252a2e; --gray-9:#353a40; --gray-6:#6a6e79; --gray-3:#a3a6b1; --gray-2:#b7b9c3; --gray-1:#cbcdd6; --gray-0:#e0e1e9;
+  --gray-light:#f1f1f6; --white:#fff; --yellow:#fbad26; --red:#da212c; --red-dark:#ab1f26; --red-pale:#fbd4d7;
+  --font:"Open Sans", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  --shadow:0 0 4px rgba(37,42,46,.3);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{font-family:var(--font);color:var(--gray);background:var(--white);font-size:14px;line-height:1.5}
+body{display:grid;grid-template-rows:48px minmax(0,1fr);height:100vh}
+#navbar{display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--white);border-bottom:1px solid var(--gray-0);position:relative;z-index:5}
+#navbar .mark{width:24px;height:24px;border-radius:4px;background:var(--trimble-blue);display:grid;place-items:center;flex:none}
+#navbar h1{font-size:15px;font-weight:600;margin:0}
+#app{min-height:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(360px,1fr)}
+
+/* ---------- buttons and inputs */
+button{font:inherit;font-weight:600;font-size:14px;border-radius:2px;border:1px solid var(--trimble-blue);background:var(--trimble-blue);color:var(--white);height:32px;padding:0 16px;cursor:pointer}
+button:hover{background:var(--blue-hover);border-color:var(--blue-hover)}
+button.outline{background:var(--white);color:var(--trimble-blue)}
+button.outline:hover{background:var(--blue-pale)}
+button:disabled,button:disabled:hover{background:var(--gray-light);border-color:var(--gray-1);color:var(--gray-3);cursor:default}
+button.text{background:none;border:none;color:var(--trimble-blue);height:auto;padding:0;font-weight:600;font-size:13px}
+button.text:hover{background:none;text-decoration:underline}
+:focus-visible{outline:2px solid var(--trimble-blue);outline-offset:2px}
+select,input[type=text],input[type=search],input[type=number]{font:inherit;font-size:14px;color:var(--gray);background:var(--white);border:1px solid var(--gray-2);border-radius:2px;height:32px;padding:0 8px;min-width:0}
+select:hover,input[type=text]:hover,input[type=search]:hover,input[type=number]:hover{border-color:var(--gray-6)}
+select:focus,input[type=text]:focus,input[type=search]:focus,input[type=number]:focus{outline:none;border-color:var(--trimble-blue);box-shadow:0 0 0 1px var(--trimble-blue)}
+input.switch{-webkit-appearance:none;appearance:none;width:32px;height:16px;border-radius:8px;background:var(--gray-3);position:relative;cursor:pointer;flex:none;margin:0;transition:background .15s}
+input.switch::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--white);transition:transform .15s}
+input.switch:checked{background:var(--trimble-blue)}
+input.switch:checked::after{transform:translateX(16px)}
+input[type=range]{accent-color:var(--trimble-blue);width:100%;margin:0;height:20px;cursor:pointer}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0;min-height:28px}
+.slider{margin:6px 0 10px}
+.slider .val{display:flex;justify-content:space-between;color:var(--gray-6);font-size:12px;font-variant-numeric:tabular-nums}
+.slider .val span:first-child{color:var(--gray);font-size:14px}
+.hint{color:var(--gray-6);font-size:12px;margin:8px 0 0}
+
+/* ---------- model viewer */
+#view{position:relative;overflow:hidden;background:var(--white);border-right:1px solid var(--gray-1)}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--gray-6);text-align:center;padding:24px;pointer-events:none}
+#empty h3{font-weight:600;font-size:20px;margin:0 0 6px;color:var(--gray)}
+#empty p{margin:0;max-width:46ch}
+#status{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--blue-pale);color:var(--blue-dark);border-left:4px solid var(--trimble-blue);padding:8px 16px;border-radius:2px;font-weight:600;box-shadow:var(--shadow);display:none;max-width:80%;z-index:5}
+#status.err{background:var(--red-pale);color:var(--red-dark);border-left-color:var(--red)}
+#toolHint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:3;background:var(--white);box-shadow:var(--shadow);border-radius:2px;padding:6px 12px;font-size:12px;color:var(--gray-6);white-space:nowrap;pointer-events:none}
+#toolHint b{color:var(--gray);font-weight:600}
+#attrib{position:absolute;left:8px;bottom:6px;z-index:3;font-size:11px;color:var(--gray-6);background:rgba(255,255,255,.8);padding:1px 6px;border-radius:2px}
+#attrib a{color:var(--trimble-blue)}
+#compass{position:absolute;left:16px;bottom:34px;z-index:3;width:48px;height:48px;border-radius:50%;background:var(--white);box-shadow:var(--shadow);display:grid;place-items:center;pointer-events:none}
+#compass svg{transition:none}
+#rail{position:absolute;top:50%;right:16px;transform:translateY(-50%);z-index:4;display:flex;flex-direction:column;gap:8px}
+#rail button{width:48px;height:48px;padding:0;display:grid;place-items:center;background:var(--white);color:var(--trimble-blue);border:1px solid var(--blue-light);border-radius:2px;box-shadow:var(--shadow)}
+#rail button:hover{background:var(--blue-pale)}
+#rail button.on{background:var(--blue-pale);border-color:var(--trimble-blue);box-shadow:0 0 0 1px var(--trimble-blue),var(--shadow)}
+#rail button:disabled{background:var(--white);border-color:var(--gray-1);color:var(--gray-3);box-shadow:none;cursor:default}
+#panel{position:absolute;top:50%;right:76px;transform:translateY(-50%);z-index:4;width:min(320px,calc(100% - 108px));max-height:calc(100% - 32px);overflow-y:auto;background:var(--white);box-shadow:var(--shadow);border-radius:2px}
+#panel:not(:has(.pane:not([hidden]))){display:none}
+#panel section{padding:16px}
+#panel h2{font-size:16px;font-weight:600;margin:0 0 12px}
+.views{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.views button{height:56px;padding:4px 0 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#tagCv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.tagpal{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.tagtile{height:40px;padding:0;display:grid;place-items:center;background:var(--white);border:1px solid var(--gray-0);color:var(--trimble-blue)}
+.tagtile:hover{background:var(--blue-pale);border-color:var(--blue-light)}
+.tagtile.on{background:var(--blue-pale);border-color:var(--trimble-blue);box-shadow:inset 0 0 0 1px var(--trimble-blue)}
+.tagtile .b{width:28px;height:28px;border-radius:50%;background:var(--trimble-blue);color:#fff;display:grid;place-items:center;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.tagtile .b svg{width:17px;height:17px}
+.tagtile .b b{font-size:13px}
+.tagtile.label,.tagtile.text{grid-column:span 3}
+.tagtile .l{background:var(--trimble-blue);color:#fff;border-radius:3px;padding:2px 10px;font-size:12px;font-weight:600}
+.tagtile .f{color:var(--gray);font-weight:700;font-size:13px}
+.taglist{list-style:none;margin:10px 0 0;padding:0;border:1px solid var(--gray-0);border-radius:2px;max-height:200px;overflow:auto}
+.taglist li{display:flex;align-items:center;gap:8px;padding:4px 8px;border-bottom:1px solid var(--gray-light);cursor:pointer;font-size:13px}
+.taglist li:last-child{border-bottom:none}
+.taglist li:hover{background:var(--gray-light)}
+.taglist li.on{background:var(--blue-pale)}
+.taglist li.none{color:var(--gray-6);cursor:default}
+.taglist .ic{width:22px;height:22px;border-radius:50%;background:var(--trimble-blue);color:#fff;display:grid;place-items:center;flex:none;font-size:11px;font-weight:700}
+.taglist .ic svg{width:14px;height:14px}
+.taglist .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ramp{list-style:none;margin:4px 0 0 44px;padding:0;font-size:12px;color:var(--gray-6)}
+.ramp li{display:flex;align-items:center;gap:8px;padding:1px 0}
+.ramp i{width:14px;height:14px;border:1px solid rgba(0,0,0,.2);border-radius:2px;flex:none}
+
+/* ---------- work panel */
+#work{overflow-y:auto;padding:16px;background:var(--white)}
+#addBtn{display:inline-flex;align-items:center;gap:8px}
+#workEmpty{color:var(--gray-6);font-size:13px;margin:14px 0 0}
+.concept{margin-top:12px;border:1px solid var(--gray-0);border-radius:4px;box-shadow:0 1px 3px rgba(37,42,46,.12);padding:16px}
+#concepts .concept:first-child{margin-top:16px}
+.concept.active{border-left:4px solid var(--trimble-blue);padding-left:13px}
+.concept.collapsed{cursor:pointer;padding:10px 16px;box-shadow:none}
+.concept.collapsed:hover{border-color:var(--blue-light);background:var(--gray-light)}
+.concept.collapsed .c-thumb{width:96px;height:72px}
+.concept.collapsed .c-head{align-items:center}
+.concept.collapsed.active{padding-left:13px;background:#f6fafd}
+.c-row{display:flex;align-items:center;gap:6px}
+.c-row .c-name{flex:1;min-width:0;width:auto}
+.c-title{flex:1;min-width:0;font-size:15px;font-weight:600;color:var(--gray);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-acts{display:flex;gap:2px;flex:none;margin:-4px -6px 0 0}
+.c-act{width:28px;height:28px;padding:0;display:grid;place-items:center;background:none;border:1px solid transparent;color:var(--gray-6)}
+.c-act:hover{background:var(--blue-pale);border-color:var(--blue-pale);color:var(--trimble-blue)}
+.c-act svg{transition:transform .15s}
+.c-act.up svg{transform:rotate(180deg)}
+.c-act.del:hover{background:var(--red-pale);border-color:var(--red-pale);color:var(--red-dark)}
+.concept.collapsed .results{margin-top:2px}
+.concept.collapsed .results b{font-size:14px}
+.c-head{display:flex;gap:16px;align-items:flex-start}
+.c-thumb{width:136px;height:102px;object-fit:cover;border:1px solid var(--gray-0);border-radius:2px;background:var(--gray-light);flex:none;display:block}
+.c-info{flex:1;min-width:0}
+.c-name{font:inherit;font-size:16px;font-weight:600;color:var(--gray);border:1px solid transparent;border-radius:2px;width:100%;height:30px;padding:0 6px;margin:-4px 0 0 -6px;background:none}
+.c-name:hover{border-color:var(--gray-1)}
+.c-name:focus{outline:none;border-color:var(--trimble-blue);box-shadow:0 0 0 1px var(--trimble-blue);background:var(--white)}
+.results{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:6px 10px;margin-top:6px}
+.results span{display:block;font-size:12px;color:var(--gray-6);white-space:nowrap}
+.results b{display:block;font-size:16px;font-weight:600;color:var(--gray);font-variant-numeric:tabular-nums;white-space:nowrap}
+.c-meta{font-size:12px;color:var(--gray-6);margin:10px 0 0}
+.cats{display:flex;gap:8px;margin:16px 0 10px}
+.cats button{width:44px;height:44px;padding:0;display:grid;place-items:center;background:var(--white);color:var(--gray-9);border:1px solid var(--gray-1)}
+.cats button:hover{background:var(--blue-pale);border-color:var(--blue-light);color:var(--trimble-blue)}
+.cats button.on{background:var(--trimble-blue);border-color:var(--trimble-blue);color:var(--white)}
+.tab-title{font-size:14px;font-weight:600;margin:0 0 8px;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.tab-title small{font-weight:400;color:var(--gray-6);font-size:12px}
+.tbl{border:1px solid var(--gray-0);border-radius:2px;overflow:auto}
+.tbl.tall{max-height:380px}
+.props{width:100%;border-collapse:collapse;font-size:13px}
+.props th{text-align:left;font-weight:400;color:var(--gray-6);padding:8px 12px;border-bottom:1px solid var(--gray-light);vertical-align:top}
+.props td{text-align:right;font-weight:600;padding:8px 12px;border-bottom:1px solid var(--gray-light)}
+.props td small{display:block;font-weight:400;color:var(--gray-6);font-size:12px}
+.props tr:last-child th,.props tr:last-child td{border-bottom:none}
+table.cons{width:100%;border-collapse:collapse;font-size:13px}
+.cons th{font-size:12px;font-weight:600;color:var(--gray-6);text-align:left;padding:8px;border-bottom:1px solid var(--gray-0);white-space:nowrap;background:var(--white);position:sticky;top:0;z-index:1}
+.cons th.num{text-align:right}
+.cons th button.text{font-size:12px;color:var(--gray-6)}
+.cons th button.text.on{color:var(--trimble-blue)}
+.cons td{padding:6px 8px;border-bottom:1px solid var(--gray-light)}
+.cons tr:last-child td{border-bottom:none}
+.cons tbody tr:hover td,.cons tbody tr.hl td{background:var(--gray-light)}
+.cons tbody tr.sel td{background:var(--blue-pale)}
+.cons .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cons .bn{font-weight:600;line-height:1.3}
+.cons .bn small{display:block;font-weight:400;color:var(--gray-6);font-size:12px}
+.cons .sw{width:14px;height:14px;border-radius:2px;border:1px solid rgba(0,0,0,.25);display:inline-block;vertical-align:-2px}
+.cons tr.flash td{animation:flash 1.4s ease-out}
+@keyframes flash{0%{background:#fff3c4}100%{background:transparent}}
+.tag{font-size:11px;font-weight:600;color:var(--trimble-blue);border:1px solid var(--blue-light);border-radius:8px;padding:0 6px;margin-left:6px;white-space:nowrap}
+.tag.est{color:var(--gray-6);border-color:var(--gray-2)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 12px;font-size:12px;color:var(--gray-6)}
+.stats b{display:block;font-size:16px;color:var(--gray);font-variant-numeric:tabular-nums}
+.stats.four{grid-template-columns:repeat(4,1fr)}
+/* Codes and news */
+.bf-start{padding:14px;border:1px dashed var(--gray-1);border-radius:4px;background:var(--gray-light)}
+.bf-start p{margin:0 0 10px;font-size:13px;color:var(--gray-9)}
+.bf-start button{display:inline-flex;align-items:center;gap:8px}
+.bf-steps{list-style:none;margin:0;padding:0;font-size:13px}
+.bf-steps li{display:flex;align-items:center;gap:10px;padding:6px 0;color:var(--gray-3)}
+.bf-steps li.now{color:var(--gray)}
+.bf-steps li.done{color:var(--gray-9)}
+.bf-steps li.done svg{color:var(--trimble-blue);flex:none}
+.bf-steps li i{width:16px;height:16px;border:2px solid var(--gray-1);border-radius:50%;flex:none}
+.bf-spin{width:16px;height:16px;border:2px solid var(--blue-pale);border-top-color:var(--trimble-blue);border-radius:50%;flex:none;animation:bfspin .8s linear infinite}
+@keyframes bfspin{to{transform:rotate(360deg)}}
+.bf-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px}
+.bf-seg{display:flex}
+.bf-seg button{height:28px;padding:0 12px;font-size:12px;background:var(--white);color:var(--trimble-blue);border-color:var(--gray-1)}
+.bf-seg button+button{margin-left:-1px}
+.bf-seg button.on{background:var(--trimble-blue);border-color:var(--trimble-blue);color:var(--white)}
+.bf-rules{width:100%;border-collapse:collapse;font-size:13px}
+.bf-rules th{text-align:left;font-weight:400;color:var(--gray-6);padding:8px 8px 8px 12px;border-bottom:1px solid var(--gray-light);vertical-align:top;width:34%}
+.bf-rules td{font-weight:600;padding:8px 4px;border-bottom:1px solid var(--gray-light);vertical-align:top}
+.bf-rules td:last-child{text-align:right;padding-right:12px;width:1%}
+.bf-rules td small{display:block;font-weight:400;color:var(--gray-6);font-size:12px}
+.bf-rules tr:last-child th,.bf-rules tr:last-child td{border-bottom:none}
+.bf-chip{display:inline-block;font-size:11px;font-weight:600;border-radius:8px;padding:1px 7px;white-space:nowrap;background:var(--gray-light);color:var(--gray-9)}
+.bf-chip.ok{background:#dcf0d9;color:#1e6e1a}
+.bf-chip.info{background:var(--blue-pale);color:var(--blue-dark)}
+.bf-chip.limit{background:#e8e6f5;color:#4a3f8c}
+.bf-chip.check{background:#fff2c4;color:#7a5800}
+.bf-chip.risk{background:var(--red-pale);color:var(--red-dark)}
+.bf-news{list-style:none;margin:0;padding:0}
+.bf-news li{padding:10px 12px;border:1px solid var(--gray-0);border-radius:4px;margin:0 0 8px;background:var(--white)}
+.bf-news li.lead{padding:0;overflow:hidden}
+.bf-news li.lead .bf-nrow{padding:10px 12px}
+.bf-nrow{display:flex;gap:12px;align-items:flex-start}
+.bf-ntext{flex:1;min-width:0}
+.bf-pic{margin:0;flex:none;width:104px;height:78px;border-radius:3px;overflow:hidden;background:var(--gray-light);position:relative}
+.bf-pic img,.bf-pic svg{width:100%;height:100%;object-fit:cover;display:block}
+.bf-pic.lead{width:100%;height:auto;aspect-ratio:16/9;border-radius:0}
+.bf-pic figcaption{position:absolute;left:0;right:0;bottom:0;padding:14px 10px 5px;font-size:10px;background:linear-gradient(transparent,rgba(0,0,0,.6))}
+.bf-pic figcaption a{color:#fff;text-decoration:none}
+.bf-pic figcaption a:hover{text-decoration:underline}
+.bf-news li.lead b{font-size:16px}
+.bf-news b{display:block;font-size:14px;line-height:1.35}
+.bf-news p{margin:4px 0 6px;font-size:13px;color:var(--gray-9);line-height:1.45}
+.bf-src{font-size:11px;color:var(--gray-6);margin:0 0 3px}
+.bf-tags{display:flex;align-items:center;gap:8px}
+.bf-dist{font-size:12px;color:var(--gray-6)}
+.bf-note{font-size:11px;color:var(--gray-6);margin:10px 0 0;font-style:italic}
+.empty-tab{color:var(--gray-6);font-size:13px;padding:12px;border:1px dashed var(--gray-1);border-radius:2px}
+.link{color:var(--trimble-blue);font-weight:600;font-size:13px;text-decoration:none}
+.link:hover{text-decoration:underline}
+
+/* ---------- dialogs */
+#picker,#confirmDlg{position:fixed;inset:0;background:rgba(37,42,46,.4);display:grid;place-items:center;z-index:20;padding:16px}
+.dlg{background:var(--white);width:min(1080px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.25);border-radius:4px}
+#confirmDlg .dlg{width:min(440px,100%)}
+#confirmDlg .msg{padding:16px 20px;margin:0;color:var(--gray-9)}
+.dlg header{padding:16px 20px 12px;border-bottom:1px solid var(--gray-0);display:flex;align-items:center;gap:12px}
+.dlg header h2{font-size:18px;font-weight:600;margin:0;display:flex;align-items:center;gap:8px}
+.dlg .body{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;padding:16px 20px;overflow:auto;min-height:0}
+.dlg h3{font-size:14px;font-weight:600;margin:0 0 8px;color:var(--gray-9)}
+.dlg footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--gray-0)}
+.dlg footer .prog{margin-right:auto;color:var(--gray-6);font-size:13px;display:flex;align-items:center;gap:8px}
+.dlg footer .prog.err{color:var(--red-dark)}
+button.danger{background:var(--red);border-color:var(--red)}
+button.danger:hover{background:var(--red-dark);border-color:var(--red-dark)}
+#map{height:min(540px,calc(100vh - 220px));min-height:320px;border:1px solid var(--gray-1);border-radius:2px;background:var(--gray-light)}
+.leaflet-container{font-family:var(--font)}
+.pin-icon{background:none;border:none}
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.searchrow{display:flex;gap:6px}
+.searchrow input{flex:1}
+.searchrow button{padding:0 12px}
+.slist{list-style:none;margin:6px 0 0;padding:0;border:1px solid var(--gray-1);border-radius:2px;max-height:190px;overflow:auto}
+.slist li{padding:6px 10px;cursor:pointer;border-bottom:1px solid var(--gray-light);font-size:13px;line-height:1.35}
+.slist li:last-child{border-bottom:none}
+.slist li:hover,.slist li:focus{background:var(--blue-pale);outline:none}
+.slist li small{display:block;color:var(--gray-6);font-size:12px}
+.slist li.none{color:var(--gray-6);cursor:default;background:none}
+.coords{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.coords label{font-size:12px;color:var(--gray-6);display:flex;flex-direction:column;gap:2px}
+.coords input{width:100%;font-variant-numeric:tabular-nums}
+.addr{font-size:13px;color:var(--gray-9);margin:8px 0 0;min-height:20px}
+.addr.wait{color:var(--gray-3)}
+.opt{display:flex;flex-direction:column;gap:10px}
+.opt .switch-row span{font-size:14px}
+.opt .switch-row small{display:block;color:var(--gray-6);font-size:12px}
+.spin{width:14px;height:14px;border:2px solid var(--gray-1);border-top-color:var(--trimble-blue);border-radius:50%;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:760px){.dlg .body{grid-template-columns:1fr}#app{grid-template-columns:1fr;grid-template-rows:60vh auto}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/build/index.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<header id="navbar">
+  <div class="mark" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+  </div>
+  <h1>Site Context</h1>
+</header>
+<div id="app">
+<main id="view">
+  <div id="empty"><h3>No location</h3><p>Click Add location in the panel on the right to choose a site on the map and bring in the buildings around it.</p></div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="toolHint" hidden></div>
+  <div id="compass" hidden title="North"><svg id="compassIco" width="34" height="34" viewBox="-17 -17 34 34"><path d="M0-14 6 4 0 1-6 4z" fill="#da212c"/><path d="M0 14 6 4 0 1-6 4z" fill="#a3a6b1"/></svg></div>
+  <div id="attrib" hidden>Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+
+  <nav id="rail" aria-label="Viewer tools">
+    <button data-pane="paneLayers" disabled title="Layers: buildings, map, import area" aria-label="Layers"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5z"/><path d="M2 12.5l10 5 10-5"/><path d="M2 17l10 5 10-5"/></svg></button>
+    <button data-pane="paneLabels" disabled title="Labels: badges and text on the site" aria-label="Labels"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></button>
+    <button data-pane="paneView" disabled title="View" aria-label="View"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5 3.5 7v10l8.5 4.5 8.5-4.5V7z"/><path d="M3.5 7l8.5 4.5L20.5 7M12 11.5v10"/></svg></button>
+    <button id="projBtn" disabled title="Projection: perspective (click for parallel)" aria-label="Projection"><svg id="projIco" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="9" width="5" height="6" rx="1"/><path d="M7 10.5 21 5v14L7 13.5"/></svg></button>
+  </nav>
+
+  <aside id="panel">
+    <div class="pane" id="paneLayers" hidden><section>
+      <h2>Layers</h2>
+      <label class="row switch-row" for="lyBuildings"><span>Buildings</span><input type="checkbox" class="switch" id="lyBuildings" checked></label>
+      <label class="row switch-row" for="lyMap"><span>Map on the ground</span><input type="checkbox" class="switch" id="lyMap" checked></label>
+      <label class="row switch-row" for="lyArea"><span>Import area</span><input type="checkbox" class="switch" id="lyArea" checked></label>
+      <label class="row switch-row" for="lyPin"><span>Site pin</span><input type="checkbox" class="switch" id="lyPin" checked></label>
+      <label class="row switch-row" for="lyLabels"><span>Labels</span><input type="checkbox" class="switch" id="lyLabels" checked></label>
+      <label class="row switch-row" for="lyHeight"><span>Color by height</span><input type="checkbox" class="switch" id="lyHeight"></label>
+      <ul class="ramp" id="ramp" hidden></ul>
+      <p class="hint">Buildings come from OpenStreetMap and stand on flat ground. Heights are read from the height or number of levels of each building; where neither is tagged, a typical height for the building type is used.</p>
+    </section></div>
+    <div class="pane" id="paneLabels" hidden><section>
+      <div class="sec-head"><h2>Labels</h2><button class="text" id="tagClear">Delete all</button></div>
+      <div class="tagpal" id="tagPal" role="listbox" aria-label="Badges and labels"></div>
+      <p class="hint" id="tagHint"></p>
+      <div id="tagEdit" hidden><div class="row"><label for="tagText">Text</label><input type="text" id="tagText" spellcheck="false" style="flex:1"></div><div class="row" style="justify-content:flex-end"><button class="outline" id="tagDel">Delete</button></div></div>
+      <button class="outline" id="tagAuto" style="width:100%;margin-top:8px">Label the named buildings</button>
+      <ul class="taglist" id="tagList"></ul>
+      <p class="hint">Labels go with the location to the project, so Space Planner shows them around the design.</p>
+    </section></div>
+    <div class="pane" id="paneView" hidden><section>
+      <h2>View</h2>
+      <div class="views" id="views"></div>
+    </section></div>
+  </aside>
+</main>
+
+<aside id="work" aria-label="Work panel">
+  <button id="addBtn" title="Choose a site on the map"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add location</button>
+  <p id="workEmpty">Add a location to create a site concept. The site gets its address, elevation, time zone, climate and sun times, and the buildings around it are brought into the viewer.</p>
+  <div id="concepts"></div>
+</aside>
+</div>
+
+<div id="picker" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="pkTitle">
+    <header><h2 id="pkTitle">Add location</h2></header>
+    <div class="body">
+      <div id="map" aria-label="Map. Click to place the site pin"></div>
+      <div class="side">
+        <div>
+          <h3>Find a place</h3>
+          <form class="searchrow" id="searchForm"><input type="search" id="q" placeholder="Address, place or coordinates" aria-label="Search for a place"><button type="submit" class="outline">Search</button></form>
+          <ul class="slist" id="results" hidden></ul>
+        </div>
+        <div>
+          <h3>Site</h3>
+          <div class="coords">
+            <label>Latitude<input type="number" id="lat" step="0.00001" min="-85" max="85"></label>
+            <label>Longitude<input type="number" id="lon" step="0.00001" min="-180" max="180"></label>
+          </div>
+          <p class="addr" id="addr"></p>
+          <p class="hint" style="margin-top:2px">Click the map or drag the pin to the exact spot.</p>
+        </div>
+        <div class="opt">
+          <h3 style="margin:0">Context</h3>
+          <label class="switch-row" for="optBuildings"><span>Import buildings<small>Buildings around the site from OpenStreetMap</small></span><input type="checkbox" class="switch" id="optBuildings" checked></label>
+          <div class="slider" id="radiusBox"><div class="val"><span>Radius</span><span id="radiusV">300 m</span></div><input type="range" id="radius" min="100" max="1000" step="50" value="300" aria-label="Import radius"></div>
+          <label class="switch-row" for="optExclude"><span>Leave out the building at the pin<small>For a site where the existing building will be replaced</small></span><input type="checkbox" class="switch" id="optExclude"></label>
+          <label class="switch-row" for="optMap"><span>Map on the ground<small>Street map draped on the ground of the 3D site</small></span><input type="checkbox" class="switch" id="optMap"></label>
+        </div>
+      </div>
+    </div>
+    <footer><span class="prog" id="pkProg" aria-live="polite"></span><button id="pkOk">Add location</button><button class="outline" id="pkCancel">Cancel</button></footer>
+  </div>
+</div>
+
+<div id="confirmDlg" hidden>
+  <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle" aria-describedby="cfText">
+    <header><h2 id="cfTitle"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#da212c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>Delete concept?</h2></header>
+    <p class="msg" id="cfText"></p>
+    <footer><button class="danger" id="cfOk">Delete</button><button class="outline" id="cfCancel">Cancel</button></footer>
+  </div>
+</div>
+
+<script src="architectural_hub/ah_client.js"></script>
+<script>
+// Without the hub connection file the app works on its own
+window.AH ||= { inHub: false, send() {}, ask: () => Promise.reject(new Error('No hub')), onStore() {}, uid: p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+  store: { ready: false, models: [], locations: [] }, DEFAULT_LOC: { id: 'default', name: 'Denver, Colorado', lat: 39.7392, lon: -104.9903, isDefault: true },
+  loc() { return this.DEFAULT_LOC; }, locations: () => [], defaultLocId: () => 'default', takeLoc: () => 'default', takeNorth: () => 0, locRow: () => '', bindLoc() {}, pickModel() {}, fmtLL: () => '',
+  fullLocation: async () => null, smallImage: async () => '', ICONS: [], ICON: {}, iconSvg: () => '', drawTag: () => 0, drawTagAt: () => ({ x: 0, y: 0, half: 0 }), publishConcepts() {}, conceptGone() {}, restoreConcepts() {}, onFlush() {}, onExport() {}, locPayload: () => null };
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+THREE.ColorManagement.enabled = false;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const D2R = Math.PI / 180;
+
+// =====================================================================================================
+// Web services (all free, no key): Nominatim (search, address), Overpass (buildings), Open-Meteo
+// (elevation, time zone, climate), OpenStreetMap tiles (map). Requests go out only when a location is chosen.
+// =====================================================================================================
+const NOMINATIM = 'https://nominatim.openstreetmap.org';
+// Overpass servers are often busy; a busy server answers at once (429/502/504), so the next one is tried
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://z.overpass-api.de/api/interpreter', 'https://lz4.overpass-api.de/api/interpreter'];
+const OSM_TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+async function getJSON(url, { signal, timeout = 30000, ...opts } = {}) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(new Error('timed out')), timeout);
+  const onAbort = () => ctl.abort(signal.reason);
+  signal?.addEventListener('abort', onAbort);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal });
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`.trim());
+    return await r.json();
+  } finally { clearTimeout(t); signal?.removeEventListener('abort', onAbort); }
+}
+const reverseGeocode = (lat, lon, signal) =>
+  getJSON(`${NOMINATIM}/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=en&lat=${lat}&lon=${lon}`, { signal, timeout: 15000 });
+const searchPlaces = (q, signal) =>
+  getJSON(`${NOMINATIM}/search?format=jsonv2&addressdetails=1&limit=8&accept-language=en&q=${encodeURIComponent(q)}`, { signal, timeout: 15000 });
+const siteMeta = (lat, lon, signal) =>
+  getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&current=temperature_2m&forecast_days=1`, { signal, timeout: 15000 });
+function climateYear(lat, lon, year, signal) {
+  const daily = 'temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,sunshine_duration,shortwave_radiation_sum,wind_speed_10m_max,wind_direction_10m_dominant';
+  return getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${year}-01-01&end_date=${year}-12-31&daily=${daily}&timezone=auto`, { signal, timeout: 40000 });
+}
+async function overpass(query, signal, onBusy = () => {}) {
+  let last;
+  for (let round = 0; round < 3; round++) {
+    if (round) { onBusy(`The building servers are busy. Trying again in ${5 * round} s…`); await new Promise(r => setTimeout(r, 5000 * round)); }
+    for (const [i, ep] of OVERPASS.entries()) {
+      if (signal?.aborted) throw signal.reason;
+      if (i || round) onBusy(`Asking another building server (${host(ep)})…`);
+      try {
+        const res = await getJSON(ep, { signal, timeout: 150000, method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) });
+        if (res.remark && /error|timed out|out of memory/i.test(res.remark) && !res.elements?.length) throw new Error(res.remark.trim().slice(0, 120));
+        return res;
+      } catch (e) { if (signal?.aborted) throw e; last = e; }
+    }
+  }
+  throw last;
+}
+const host = u => new URL(u).host;
+
+// =====================================================================================================
+// Viewer
+// =====================================================================================================
+const viewer = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setClearColor(0xffffff, 1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewer.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+const perspCam = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
+const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20000);
+let camera = perspCam;
+perspCam.position.set(300, 250, 300);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+controls.screenSpacePanning = true;
+controls.maxPolarAngle = Math.PI / 2 - 0.02;   // stay above the ground
+
+const ambient = new THREE.AmbientLight(0xffffff, Math.PI * 0.72);
+const sun = new THREE.DirectionalLight(0xffffff, Math.PI * 0.36);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+scene.add(ambient, sun, sun.target);
+
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false });
+const HL_PX = 3;
+const hlMat = new LineMaterial({ color: 0xf28c28, linewidth: HL_PX, transparent: true, depthWrite: false });
+const selMat = new LineMaterial({ color: 0x0063a3, linewidth: HL_PX, transparent: true, depthWrite: false });
+const drawSize = new THREE.Vector2();
+let orthoHalfH = 100, center = new THREE.Vector3(), radius = 300;
+function updateOrtho() {
+  const aspect = viewer.clientWidth / Math.max(viewer.clientHeight, 1);
+  orthoCam.left = -orthoHalfH * aspect; orthoCam.right = orthoHalfH * aspect;
+  orthoCam.top = orthoHalfH; orthoCam.bottom = -orthoHalfH;
+  orthoCam.updateProjectionMatrix();
+}
+function resize() {
+  const w = viewer.clientWidth, h = viewer.clientHeight;
+  renderer.setSize(w, h, false);
+  perspCam.aspect = w / Math.max(h, 1); perspCam.updateProjectionMatrix();
+  updateOrtho();
+  renderer.getDrawingBufferSize(drawSize);
+  for (const m of [hlMat, selMat]) { m.resolution.copy(drawSize); m.linewidth = HL_PX * renderer.getPixelRatio(); }
+}
+new ResizeObserver(resize).observe(viewer);
+
+// North arrow: north is -Z. Its direction on screen comes from the camera's screen axes laid on the ground.
+const cx = new THREE.Vector3(), cy = new THREE.Vector3(), cz = new THREE.Vector3();
+let lastNorth = null;
+function updateCompass() {
+  if ($('compass').hidden) return;
+  camera.matrixWorld.extractBasis(cx, cy, cz);
+  let gx = cy.x, gz = cy.z;
+  if (Math.hypot(gx, gz) < 0.2) { gx = -cz.x; gz = -cz.z; }   // looking level: use the view direction
+  const gl = Math.hypot(gx, gz) || 1, rl = Math.hypot(cx.x, cx.z) || 1;
+  const sx = -cx.z / rl, sy = -gz / gl;                          // north (0,0,-1) on screen right / up
+  const a = Math.round(Math.atan2(sx, sy) / D2R);
+  if (a !== lastNorth) { lastNorth = a; $('compassIco').style.transform = `rotate(${a}deg)`; }
+}
+renderer.setAnimationLoop(() => { controls.update(); updateCompass(); renderer.render(scene, camera); if (typeof drawTags === 'function') drawTags(); });
+
+let statusTimer = 0;
+function status(msg, isErr, ms) {
+  const s = $('status');
+  clearTimeout(statusTimer);
+  if (!msg) { s.style.display = 'none'; return; }
+  s.textContent = msg; s.className = isErr ? 'err' : ''; s.style.display = 'block';
+  if (ms) statusTimer = setTimeout(() => status(''), ms);
+}
+
+function fitView(dir = new THREE.Vector3(1, 0.8, 1)) {
+  dir = dir.clone().normalize();
+  const r = radius * 1.05;
+  const dist = r / Math.sin(THREE.MathUtils.degToRad(perspCam.fov / 2)) * 1.05;
+  controls.target.copy(center);
+  perspCam.position.copy(center).addScaledVector(dir, dist);
+  perspCam.near = Math.max(0.5, r / 400); perspCam.far = r * 60;
+  perspCam.up.set(0, 1, 0); perspCam.lookAt(center); perspCam.updateProjectionMatrix();
+  orthoCam.position.copy(center).addScaledVector(dir, r * 4);
+  orthoCam.up.set(0, 1, 0); orthoCam.lookAt(center);
+  orthoCam.near = -r * 20; orthoCam.far = r * 40; orthoCam.zoom = 1;
+  orthoHalfH = r * 0.85;
+  updateOrtho();
+  controls.update();
+}
+function setProjection(cam) {
+  if (cam === camera) return;
+  const target = controls.target.clone();
+  if (cam === orthoCam) {
+    const dist = perspCam.position.distanceTo(target);
+    orthoHalfH = dist * Math.tan(THREE.MathUtils.degToRad(perspCam.fov / 2));
+    orthoCam.position.copy(perspCam.position); orthoCam.quaternion.copy(perspCam.quaternion);
+    orthoCam.zoom = 1; orthoCam.near = -radius * 20; orthoCam.far = radius * 40;
+    updateOrtho();
+  } else {
+    const halfH = orthoHalfH / orthoCam.zoom;
+    const dist = halfH / Math.tan(THREE.MathUtils.degToRad(perspCam.fov / 2));
+    const dir = orthoCam.position.clone().sub(target).normalize();
+    perspCam.position.copy(target).addScaledVector(dir, dist);
+    perspCam.quaternion.copy(orthoCam.quaternion);
+    perspCam.updateProjectionMatrix();
+  }
+  camera = cam; controls.object = cam; controls.update();
+  syncProjBtn();
+}
+function syncProjBtn() {
+  const par = camera === orthoCam;
+  $('projBtn').classList.toggle('on', par);
+  $('projBtn').title = par ? 'Projection: parallel (click for perspective)' : 'Projection: perspective (click for parallel)';
+  $('projIco').innerHTML = par
+    ? '<rect x="2" y="9" width="5" height="6" rx="1"/><path d="M7 9h14v6H7"/><path d="M11 9v6M15 9v6" stroke-dasharray="1.5 1.5"/>'
+    : '<rect x="2" y="9" width="5" height="6" rx="1"/><path d="M7 10.5 21 5v14L7 13.5"/>';
+}
+$('projBtn').addEventListener('click', () => setProjection(camera === perspCam ? orthoCam : perspCam));
+
+// =====================================================================================================
+// OpenStreetMap buildings → extruded solids
+// Coordinates go to a local plane in meters around the pin: x east, z south (north is -Z), y up.
+// =====================================================================================================
+function localProj(lat0, lon0) {
+  const kx = 111320 * Math.cos(lat0 * D2R), ky = 110574;
+  return p => [(p.lon - lon0) * kx, (p.lat - lat0) * ky];   // [east, north]
+}
+function parseLen(v) {
+  if (v == null) return null;
+  const s = String(v).split(';')[0].trim().replace(',', '.');
+  let m = s.match(/^(\d+(?:\.\d+)?)\s*(?:'|ft|feet)\s*(?:(\d+(?:\.\d+)?)\s*(?:"|in))?$/i);
+  if (m) return +m[1] * 0.3048 + (m[2] ? +m[2] * 0.0254 : 0);
+  m = s.match(/^(-?\d+(?:\.\d+)?)\s*(m|meters?|metres?)?$/i);
+  return m ? +m[1] : null;
+}
+const LEVEL_H = 3.2;
+const TYPE_H = {
+  house: 6.5, detached: 6.5, semidetached_house: 6.5, bungalow: 4, terrace: 8, farm: 6.5, cabin: 4, static_caravan: 3,
+  garage: 3, garages: 3, shed: 2.6, hut: 3, carport: 2.8, kiosk: 3, toilets: 3, roof: 4, service: 3.5, greenhouse: 3.5, barn: 7,
+  apartments: 15, residential: 11, dormitory: 13, hotel: 18, commercial: 12, office: 16, retail: 7, supermarket: 7,
+  industrial: 9, warehouse: 9, church: 16, cathedral: 30, chapel: 9, mosque: 14, temple: 12, school: 10, university: 15,
+  college: 13, hospital: 18, train_station: 12, transportation: 10, civic: 12, public: 12, government: 15, stadium: 20,
+  parking: 10, construction: 8, yes: 9,
+};
+function heightsOf(t) {
+  const btype = t.building && t.building !== 'yes' ? t.building : t['building:part'] && t['building:part'] !== 'yes' ? t['building:part'] : 'yes';
+  const levels = parseFloat(t['building:levels']);
+  const roofLv = parseFloat(t['roof:levels']) || 0;
+  let h = parseLen(t.height), src = 'tag';
+  if (!(h > 0) && levels > 0) { h = (levels + roofLv * 0.6) * LEVEL_H; src = 'levels'; }
+  if (!(h > 0)) { h = TYPE_H[btype] ?? 9; src = 'est'; }
+  let minH = parseLen(t.min_height);
+  if (!(minH >= 0)) { const ml = parseFloat(t['building:min_level']); minH = ml > 0 ? ml * LEVEL_H : 0; }
+  if (btype === 'roof' && !t.min_height && !t['building:min_level']) minH = Math.max(0, h - 1);
+  if (h < minH + 0.5) h = minH + 0.5;
+  return { h, minH, levels: levels > 0 ? levels : null, src, btype };
+}
+const TYPE_LABEL = s => s === 'yes' ? 'Building' : s.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+
+// Ring utilities, in local meters
+function cleanRing(pts) {
+  const out = [];
+  for (const p of pts) { const q = out[out.length - 1]; if (!q || Math.abs(q[0] - p[0]) > 0.01 || Math.abs(q[1] - p[1]) > 0.01) out.push(p); }
+  if (out.length > 1) { const a = out[0], b = out[out.length - 1]; if (Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01) out.pop(); }
+  return out.length >= 3 && Math.abs(ringArea(out)) > 0.5 ? out : null;
+}
+function ringArea(r) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a / 2; }
+function inRing(r, x, y) {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function bboxOf(r) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of r) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }
+function centroid(r) {
+  let a = 0, x = 0, y = 0;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const f = r[j][0] * r[i][1] - r[i][0] * r[j][1]; a += f; x += (r[j][0] + r[i][0]) * f; y += (r[j][1] + r[i][1]) * f; }
+  return Math.abs(a) < 1e-9 ? r[0] : [x / (3 * a), y / (3 * a)];
+}
+// Join open way pieces of a multipolygon into closed rings
+function joinRings(pieces) {
+  const rings = [], open = pieces.map(p => p.slice());
+  const same = (a, b) => Math.abs(a.lat - b.lat) < 1e-9 && Math.abs(a.lon - b.lon) < 1e-9;
+  while (open.length) {
+    let cur = open.shift();
+    for (let guard = 0; !same(cur[0], cur[cur.length - 1]) && guard < 1000; guard++) {
+      const end = cur[cur.length - 1];
+      const i = open.findIndex(p => same(p[0], end) || same(p[p.length - 1], end));
+      if (i < 0) break;
+      const p = open.splice(i, 1)[0];
+      cur = cur.concat(same(p[0], end) ? p.slice(1) : p.reverse().slice(1));
+    }
+    if (same(cur[0], cur[cur.length - 1])) rings.push(cur);
+  }
+  return rings;
+}
+// One OSM element → polygons [{outer, holes}] in local meters
+function polysOf(el, proj) {
+  const toLocal = g => cleanRing(g.map(proj));
+  if (el.type === 'way') {
+    const g = el.geometry;
+    if (!g || g.length < 4 || g[0].lat !== g[g.length - 1].lat || g[0].lon !== g[g.length - 1].lon) return [];
+    const r = toLocal(g);
+    return r ? [{ outer: r, holes: [] }] : [];
+  }
+  const outerP = [], innerP = [];
+  for (const m of el.members || []) if (m.type === 'way' && m.geometry?.length > 1) (m.role === 'inner' ? innerP : outerP).push(m.geometry);
+  const outers = joinRings(outerP).map(toLocal).filter(Boolean).map(r => ({ outer: r, holes: [], bb: bboxOf(r) }));
+  for (const ir of joinRings(innerP).map(toLocal).filter(Boolean)) {
+    const [x, y] = ir[0];
+    const o = outers.find(o => x >= o.bb[0] && x <= o.bb[2] && y >= o.bb[1] && y <= o.bb[3] && inRing(o.outer, x, y));
+    if (o) o.holes.push(ir);
+  }
+  return outers;
+}
+const polyArea = p => Math.abs(ringArea(p.outer)) - p.holes.reduce((s, h) => s + Math.abs(ringArea(h)), 0);
+
+async function fetchBuildings(lat, lon, R, signal, onBusy) {
+  const a = `(around:${R},${lat.toFixed(6)},${lon.toFixed(6)})`;
+  const q = `[out:json][timeout:110];(way["building"]${a};relation["building"]["type"="multipolygon"]${a};way["building:part"]${a};relation["building:part"]["type"="multipolygon"]${a};);out tags geom;`;
+  const res = await overpass(q, signal, onBusy);
+  return res.elements || [];
+}
+
+// Buildings (one per OSM building; a building drawn with building:part pieces is made of its parts)
+function makeItems(elements, lat0, lon0, excludeSite) {
+  const proj = localProj(lat0, lon0);
+  const outlines = [], parts = [];
+  for (const el of elements) {
+    const t = el.tags || {};
+    const isPart = t['building:part'] && t['building:part'] !== 'no';
+    const isBld = t.building && t.building !== 'no';
+    if (!isPart && !isBld) continue;
+    const polys = polysOf(el, proj);
+    if (!polys.length) continue;
+    const rec = { el, t, polys, hs: heightsOf(t), bb: bboxOf(polys.flatMap(p => p.outer)) };
+    if (isBld) outlines.push(rec); else parts.push(rec);
+  }
+  // put each part in the building outline that contains its centre
+  const partsOf = new Map();
+  const loose = [];
+  for (const p of parts) {
+    const [x, y] = centroid(p.polys[0].outer);
+    const b = outlines.find(o => x >= o.bb[0] && x <= o.bb[2] && y >= o.bb[1] && y <= o.bb[3] && o.polys.some(q => inRing(q.outer, x, y)));
+    if (b) { if (!partsOf.has(b)) partsOf.set(b, []); partsOf.get(b).push(p); } else loose.push(p);
+  }
+  const items = [];
+  let siteName = null;
+  const make = (rec, pieces) => {
+    const solids = pieces ? pieces.flatMap(p => p.polys.map(poly => ({ poly, h: p.hs.h, minH: p.hs.minH }))) : rec.polys.map(poly => ({ poly, h: rec.hs.h, minH: rec.hs.minH }));
+    const h = Math.max(...solids.map(s => s.h));
+    const srcs = pieces ? pieces.map(p => p.hs.src) : [rec.hs.src];
+    const src = srcs.includes('tag') ? 'tag' : srcs.includes('levels') ? 'levels' : 'est';
+    const levels = rec.hs.levels ?? (pieces ? Math.max(0, ...pieces.map(p => p.hs.levels || 0)) || null : null);
+    const area = rec.polys.reduce((s, p) => s + polyArea(p), 0);
+    const big = rec.polys.reduce((a, b) => Math.abs(ringArea(b.outer)) > Math.abs(ringArea(a.outer)) ? b : a);
+    const [cx0, cy0] = centroid(big.outer);
+    const t = rec.t;
+    const addr = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ');
+    const site = rec.polys.some(p => inRing(p.outer, 0, 0) && !p.holes.some(hh => inRing(hh, 0, 0)));
+    return {
+      osm: `${rec.el.type}/${rec.el.id}`, name: t.name || '', type: TYPE_LABEL(rec.hs.btype), addr,
+      h, levels, src, area, cx: cx0, cy: cy0, dist: Math.hypot(cx0, cy0), site, solids, parts: pieces?.length || 0,
+    };
+  };
+  for (const o of outlines) items.push(make(o, partsOf.get(o)));
+  for (const p of loose) items.push(make(p, null));
+  // only one building is "at the pin": the smallest that contains it (a courtyard block can contain a smaller one)
+  const atPin = items.filter(i => i.site).sort((a, b) => a.area - b.area);
+  for (const i of atPin.slice(1)) i.site = false;
+  let excluded = null;
+  if (excludeSite && atPin[0]) { excluded = atPin[0]; items.splice(items.indexOf(excluded), 1); }
+  items.forEach((it, i) => { it.idx = i; });
+  return { items, excluded };
+}
+
+// Merge all buildings into one mesh. vStart[i] is the first vertex of building i, for picking.
+function buildingMesh(items) {
+  const chunks = [];
+  let total = 0;
+  const vStart = new Uint32Array(items.length + 1);
+  for (const it of items) {
+    vStart[it.idx] = total / 3;
+    for (const s of it.solids) {
+      try {
+        const shape = new THREE.Shape(s.poly.outer.map(([x, y]) => new THREE.Vector2(x, y)));
+        shape.holes = s.poly.holes.map(h => new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+        let g = new THREE.ExtrudeGeometry(shape, { depth: s.h - s.minH, bevelEnabled: false, steps: 1, curveSegments: 1 });
+        if (g.index) g = g.toNonIndexed();
+        g.rotateX(-Math.PI / 2);
+        g.translate(0, s.minH, 0);
+        const p = g.attributes.position.array, n = g.attributes.normal.array;
+        chunks.push([p, n]); total += p.length;
+        g.dispose();
+      } catch { /* a footprint that cannot be triangulated is left out */ }
+    }
+  }
+  vStart[items.length] = total / 3;
+  const pos = new Float32Array(total), nor = new Float32Array(total);
+  let off = 0;
+  for (const [p, n] of chunks) { pos.set(p, off); nor.set(n, off); off += p.length; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(total).fill(1), 3));
+  g.computeBoundingBox(); g.computeBoundingSphere();
+  if (total) g.computeBoundsTree();
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.userData.vStart = vStart;
+  return mesh;
+}
+// Edges straight from the footprints: rings at the bottom and top, and vertical edges at the corners
+function edgePositions(its) {
+  const out = [];
+  for (const it of its) for (const s of it.solids) for (const r of [s.poly.outer, ...s.poly.holes]) {
+    const n = r.length;
+    for (let i = 0; i < n; i++) {
+      const a = r[i], b = r[(i + 1) % n], z = r[(i + n - 1) % n];
+      out.push(a[0], s.minH, -a[1], b[0], s.minH, -b[1], a[0], s.h, -a[1], b[0], s.h, -b[1]);
+      const ux = a[0] - z[0], uy = a[1] - z[1], vx = b[0] - a[0], vy = b[1] - a[1];
+      const turn = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+      if (turn > 0.17) out.push(a[0], s.minH, -a[1], a[0], s.h, -a[1]);
+    }
+  }
+  return out;
+}
+function buildingEdges(items) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(edgePositions(items), 3));
+  const l = new THREE.LineSegments(g, edgeMat);
+  l.raycast = () => {};
+  l.renderOrder = 1;
+  return l;
+}
+
+// Ground: the OSM map, drawn into one texture with the tiles that cover the ground square
+async function mapTexture(lat, lon, size, signal) {
+  const cos = Math.cos(lat * D2R);
+  const z = Math.max(12, Math.min(19, Math.floor(Math.log2(156543.034 * cos * 2048 / size))));
+  const mpp = 156543.034 * cos / 2 ** z, world = 256 * 2 ** z;
+  const X = (lon + 180) / 360 * world;
+  const Y = (1 - Math.log(Math.tan(lat * D2R) + 1 / cos) / Math.PI) / 2 * world;
+  const half = size / 2 / mpp, px = Math.round(half * 2);
+  const cnv = document.createElement('canvas');
+  cnv.width = cnv.height = px;
+  const ctx = cnv.getContext('2d');
+  ctx.fillStyle = '#f1f1f6'; ctx.fillRect(0, 0, px, px);
+  const jobs = [];
+  for (let tx = Math.floor((X - half) / 256); tx <= Math.floor((X + half) / 256); tx++)
+    for (let ty = Math.floor((Y - half) / 256); ty <= Math.floor((Y + half) / 256); ty++)
+      jobs.push(new Promise(res => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => res({ img, tx, ty });
+        img.onerror = () => res(null);
+        img.src = OSM_TILE.replace('{z}', z).replace('{x}', ((tx % 2 ** z) + 2 ** z) % 2 ** z).replace('{y}', ty);
+        signal?.addEventListener('abort', () => { img.src = ''; res(null); });
+      }));
+  const tiles = (await Promise.all(jobs)).filter(Boolean);
+  if (!tiles.length) return null;
+  ctx.filter = 'saturate(0.45) contrast(0.92) brightness(1.02)';
+  for (const { img, tx, ty } of tiles) ctx.drawImage(img, tx * 256 - (X - half), ty * 256 - (Y - half));
+  const tex = new THREE.CanvasTexture(cnv);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+// =====================================================================================================
+// Concepts: one per location
+// =====================================================================================================
+const concepts = [];   // { id, name, autoName, lat, lon, R, opts, place, meta, climate, ctx, root, thumb, view, tab, sort, expanded }
+let active = null, conceptSeq = 0;
+const layers = { buildings: true, map: true, area: true, pin: true, height: false, labels: true };
+
+const HEIGHT_RAMP = [[10, '#ffffff', 'Up to 10 m'], [20, '#dcedf9', '10 to 20 m'], [40, '#a9d1ee', '20 to 40 m'], [80, '#5fa3d6', '40 to 80 m'], [Infinity, '#0e416c', 'Over 80 m']];
+const SITE_COLOR = '#fbd34d';
+$('ramp').innerHTML = HEIGHT_RAMP.map(([, c, l]) => `<li><i style="background:${c}"></i>${l}</li>`).join('');
+const colorOf = it => layers.height ? HEIGHT_RAMP.find(([m]) => it.h <= m)[1] : it.site ? SITE_COLOR : '#ffffff';
+
+function paintBuildings(c) {
+  const mesh = c?.ctx?.mesh;
+  if (!mesh) return;
+  const col = mesh.geometry.attributes.color, vs = mesh.userData.vStart, tmp = new THREE.Color();
+  for (const it of c.ctx.items) {
+    tmp.set(colorOf(it));
+    for (let v = vs[it.idx]; v < vs[it.idx + 1]; v++) col.setXYZ(v, tmp.r, tmp.g, tmp.b);
+  }
+  col.needsUpdate = true;
+}
+
+function sitePin(R) {
+  const g = new THREE.Group();
+  const h = Math.max(12, R * 0.09);
+  const mat = new THREE.MeshLambertMaterial({ color: 0xda212c });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.025, h * 0.025, h, 12), mat);
+  stem.position.y = h / 2;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(h * 0.11, 24, 16), mat);
+  head.position.y = h;
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(h * 0.08, 32), new THREE.MeshBasicMaterial({ color: 0xda212c }));
+  dot.rotation.x = -Math.PI / 2; dot.position.y = 0.06;
+  g.add(stem, head, dot);
+  g.traverse(o => { o.raycast = () => {}; if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+function areaRing(R) {
+  const pts = [];
+  for (let i = 0; i <= 128; i++) { const a = i / 128 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * R, 0.08, Math.sin(a) * R)); }
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0x0063a3, dashSize: R / 40, gapSize: R / 60 }));
+  l.computeLineDistances();
+  l.raycast = () => {};
+  return l;
+}
+
+// The 3D context of a site: the ground (with the map when there is one), the import area, the pin and the buildings
+function siteRoot(R, tex, items, excluded, error) {
+  const ground = R * 1.35 * 2;
+  const root = new THREE.Group();
+  const gmat = tex ? new THREE.MeshLambertMaterial({ map: tex }) : new THREE.MeshLambertMaterial({ color: 0xf1f1f6 });
+  const gmesh = new THREE.Mesh(new THREE.PlaneGeometry(ground, ground), gmat);
+  gmesh.rotation.x = -Math.PI / 2;
+  gmesh.receiveShadow = true;
+  gmesh.raycast = () => {};
+  gmesh.userData.tex = tex;
+  root.add(gmesh);
+  const ring = areaRing(R), pin = sitePin(R);
+  root.add(ring, pin);
+  let ctx = { items: [], excluded: null, mesh: null, edges: null, ground: gmesh, ring, pin, error: error || null, loaded: false };
+  if (items) {
+    const mesh = buildingMesh(items), edges = buildingEdges(items);
+    root.add(mesh, edges);
+    ctx = { ...ctx, items, excluded, mesh, edges, loaded: true };
+  }
+  return { root, ctx };
+}
+
+// Fetch everything for a location, then build its 3D context. Throws only when aborted.
+async function loadSite({ lat, lon, R, opts, place }, signal, progress) {
+  const year = new Date().getFullYear() - 1;
+  progress('Looking up the site and its climate…');
+  const jobs = {
+    place: place ? Promise.resolve(place) : reverseGeocode(lat, lon, signal),
+    meta: siteMeta(lat, lon, signal),
+    climate: climateYear(lat, lon, year, signal),
+    osm: opts.buildings ? fetchBuildings(lat, lon, R, signal, msg => progress(msg)) : Promise.resolve(null),
+  };
+  const keys = Object.keys(jobs);
+  if (opts.buildings) {
+    progress('Looking up the site, its climate and the buildings around it…');
+    const slow = setTimeout(() => !signal.aborted && progress('Still loading the buildings. Busy servers can take up to a minute…'), 15000);
+    jobs.osm.finally(() => clearTimeout(slow)).catch(() => {});
+  }
+  const settled = await Promise.allSettled(Object.values(jobs));
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  const r = Object.fromEntries(keys.map((k, i) => [k, settled[i]]));
+  const errors = keys.filter(k => r[k].status === 'rejected').map(k => [k, r[k].reason?.message || String(r[k].reason)]);
+
+  const ground = R * 1.35 * 2;
+  let tex = null;
+  if (opts.map) { progress('Drawing the map on the ground…'); tex = await mapTexture(lat, lon, ground, signal).catch(() => null); }
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  progress('Building the 3D context…');
+  await new Promise(requestAnimationFrame);
+  let built = null, err = null;
+  if (r.osm.status === 'fulfilled' && r.osm.value) built = makeItems(r.osm.value, lat, lon, opts.exclude);
+  else if (opts.buildings) err = errors.find(e => e[0] === 'osm')?.[1] || 'no answer';
+  const { root, ctx } = siteRoot(R, tex, built ? built.items : null, built ? built.excluded : null, err);
+  return {
+    place: r.place.status === 'fulfilled' ? r.place.value : null,
+    meta: r.meta.status === 'fulfilled' ? r.meta.value : null,
+    climate: r.climate.status === 'fulfilled' ? summarizeClimate(r.climate.value, year) : null,
+    root, ctx, errors,
+  };
+}
+
+function placeName(place, lat, lon) {
+  const a = place?.address || {};
+  const first = place?.name || a.road || a.pedestrian || a.neighbourhood || a.suburb;
+  const town = a.city || a.town || a.village || a.municipality || a.county || a.state;
+  const n = [first, town].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(', ');
+  return n || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+}
+
+function summarizeClimate(d, year) {
+  const D = d?.daily;
+  if (!D?.time?.length) return null;
+  const months = Array.from({ length: 12 }, () => ({ t: [], tx: -Infinity, tn: Infinity, p: 0, s: 0, n: 0 }));
+  let hdd = 0, cdd = 0, prec = 0, sunH = 0, rad = 0, wind = 0, wn = 0, wx = 0, wy = 0, tmax = -Infinity, tmin = Infinity, tsum = 0, tn = 0;
+  D.time.forEach((day, i) => {
+    const m = months[+day.slice(5, 7) - 1];
+    const t = D.temperature_2m_mean[i];
+    if (t != null) { m.t.push(t); tsum += t; tn++; hdd += Math.max(0, 18 - t); cdd += Math.max(0, t - 18); }
+    if (D.temperature_2m_max[i] != null) { m.tx = Math.max(m.tx, D.temperature_2m_max[i]); tmax = Math.max(tmax, D.temperature_2m_max[i]); }
+    if (D.temperature_2m_min[i] != null) { m.tn = Math.min(m.tn, D.temperature_2m_min[i]); tmin = Math.min(tmin, D.temperature_2m_min[i]); }
+    m.p += D.precipitation_sum[i] || 0; prec += D.precipitation_sum[i] || 0;
+    m.s += (D.sunshine_duration[i] || 0) / 3600; sunH += (D.sunshine_duration[i] || 0) / 3600;
+    rad += (D.shortwave_radiation_sum[i] || 0) / 3.6;
+    if (D.wind_speed_10m_max[i] != null) { wind += D.wind_speed_10m_max[i]; wn++; }
+    const wd = D.wind_direction_10m_dominant[i];
+    if (wd != null) { wx += Math.sin(wd * D2R); wy += Math.cos(wd * D2R); }
+  });
+  const mm = months.map(m => ({ mean: m.t.length ? m.t.reduce((a, b) => a + b, 0) / m.t.length : null, max: isFinite(m.tx) ? m.tx : null, min: isFinite(m.tn) ? m.tn : null, prec: m.p, sun: m.s }));
+  const valid = mm.filter(m => m.mean != null);
+  const warm = valid.reduce((a, b) => b.mean > a.mean ? b : a, valid[0]), cold = valid.reduce((a, b) => b.mean < a.mean ? b : a, valid[0]);
+  const dir = (Math.atan2(wx, wy) / D2R + 360) % 360;
+  return {
+    year, mean: tn ? tsum / tn : null, tmax, tmin, hdd, cdd, prec, sunH, rad, wind: wn ? wind / wn : null,
+    windDir: wx || wy ? dir : null, months: mm, warm: mm.indexOf(warm), cold: mm.indexOf(cold),
+  };
+}
+
+// ---------------------------------------------------------------- sun times (NOAA approximation)
+function sunDay(lat, lon, y, m, d) {
+  const doy = (Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 864e5;
+  const g = 2 * Math.PI / 365 * (doy - 1);
+  const eot = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const dec = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const noonMin = 720 - 4 * lon - eot;
+  const cosH = Math.cos(90.833 * D2R) / (Math.cos(lat * D2R) * Math.cos(dec)) - Math.tan(lat * D2R) * Math.tan(dec);
+  const base = Date.UTC(y, m - 1, d);
+  const at = min => new Date(base + min * 60000);
+  const alt = 90 - Math.abs(lat - dec / D2R);
+  if (cosH > 1) return { polar: 'night', noon: at(noonMin), alt, dayLen: 0 };
+  if (cosH < -1) return { polar: 'day', noon: at(noonMin), alt, dayLen: 24 };
+  const H = Math.acos(cosH) / D2R;
+  return { rise: at(noonMin - 4 * H), set: at(noonMin + 4 * H), noon: at(noonMin), alt, dayLen: 8 * H / 60 };
+}
+
+// =====================================================================================================
+// Location dialog (Leaflet + OpenStreetMap)
+// =====================================================================================================
+let map = null, marker = null, circle = null, pick = null, editing = null, loadCtl = null, revCtl = null, revTimer = 0;
+let lastPick = { lat: 51.50804, lon: -0.12807 };   // Trafalgar Square
+const PIN_SVG = '<svg width="30" height="42" viewBox="0 0 30 42"><path d="M15 41S2 24.5 2 14.5a13 13 0 0 1 26 0C28 24.5 15 41 15 41z" fill="#0063a3" stroke="#fff" stroke-width="2"/><circle cx="15" cy="14.5" r="5" fill="#fff"/></svg>';
+
+function initMap() {
+  map = L.map('map', { zoomControl: true, worldCopyJump: true });
+  const osm = L.tileLayer(OSM_TILE, { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors' });
+  const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery &copy; Esri' });
+  sat.addTo(map);   // satellite first: the exact spot is easiest to see on the imagery
+  L.control.layers({ 'Satellite': sat, 'Map': osm }, null, { position: 'topright' }).addTo(map);
+  L.control.scale({ imperial: false }).addTo(map);
+  marker = L.marker([0, 0], { draggable: true, keyboard: true, title: 'Site', icon: L.divIcon({ className: 'pin-icon', html: PIN_SVG, iconSize: [30, 42], iconAnchor: [15, 41] }) }).addTo(map);
+  circle = L.circle([0, 0], { radius: 300, color: '#0063a3', weight: 2, dashArray: '6 6', fillColor: '#0063a3', fillOpacity: 0.06, interactive: false }).addTo(map);
+  map.on('click', e => setPick(e.latlng.lat, e.latlng.lng));
+  marker.on('dragend', () => { const p = marker.getLatLng(); setPick(p.lat, p.lng); });
+}
+function setPick(lat, lon, { pan = false, place = null, zoom = null } = {}) {
+  lat = Math.max(-85, Math.min(85, lat));
+  lon = ((lon + 540) % 360) - 180;
+  pick = { lat, lon, place };
+  marker.setLatLng([lat, lon]);
+  circle.setLatLng([lat, lon]);
+  $('lat').value = lat.toFixed(6); $('lon').value = lon.toFixed(6);
+  if (zoom) map.setView([lat, lon], zoom); else if (pan) map.panTo([lat, lon]);
+  $('pkOk').disabled = false;
+  clearTimeout(revTimer); revCtl?.abort();
+  if (place) { $('addr').textContent = place.display_name; $('addr').className = 'addr'; return; }
+  $('addr').textContent = 'Finding the address…'; $('addr').className = 'addr wait';
+  revTimer = setTimeout(async () => {
+    revCtl = new AbortController();
+    try {
+      const p = await reverseGeocode(lat, lon, revCtl.signal);
+      if (pick.lat !== lat || pick.lon !== lon) return;
+      pick.place = p;
+      $('addr').textContent = p?.display_name || 'No address here'; $('addr').className = 'addr';
+    } catch (e) { if (!revCtl.signal.aborted) { $('addr').textContent = 'Address not found'; $('addr').className = 'addr wait'; } }
+  }, 700);
+}
+function syncRadius() {
+  const R = +$('radius').value;
+  $('radiusV').textContent = `${R} m`;
+  circle?.setRadius(R);
+  const on = $('optBuildings').checked;
+  $('radius').disabled = !on; $('optExclude').disabled = !on;
+  $('radiusBox').style.opacity = on ? 1 : 0.5;
+}
+let pickerReturn = null;
+function openPicker(c = null) {
+  editing = c;
+  pickerReturn = document.activeElement;
+  $('pkTitle').textContent = c ? `Change location: ${c.name}` : 'Add location';
+  $('pkOk').textContent = c ? 'Update location' : 'Add location';
+  const o = c?.opts || { buildings: true, exclude: false, map: false };
+  $('optBuildings').checked = o.buildings; $('optExclude').checked = o.exclude; $('optMap').checked = o.map;
+  $('radius').value = c?.R || +$('radius').value;
+  $('results').hidden = true; $('q').value = '';
+  setProg('');
+  $('picker').hidden = false;
+  if (!map) initMap();
+  syncRadius();
+  map.invalidateSize();
+  const s = c ? { lat: c.lat, lon: c.lon } : lastPick;
+  setPick(s.lat, s.lon, { zoom: 17, place: c?.place || null });
+  setTimeout(() => { map.invalidateSize(); $('q').focus(); }, 50);
+}
+function closePicker() {
+  loadCtl?.abort(); loadCtl = null;
+  revCtl?.abort(); clearTimeout(revTimer);
+  $('picker').hidden = true;
+  editing = null;
+  if (pickerReturn?.isConnected) pickerReturn.focus();
+}
+function setProg(msg, err) {
+  $('pkProg').innerHTML = msg ? `${err ? '' : '<span class="spin"></span>'}<span>${esc(msg)}</span>` : '';
+  $('pkProg').className = 'prog' + (err ? ' err' : '');
+}
+$('pkCancel').addEventListener('click', closePicker);
+$('picker').addEventListener('mousedown', e => { if (e.target === $('picker') && !loadCtl) closePicker(); });
+$('radius').addEventListener('input', syncRadius);
+$('optBuildings').addEventListener('change', syncRadius);
+for (const id of ['lat', 'lon']) $(id).addEventListener('change', () => {
+  const la = parseFloat($('lat').value), lo = parseFloat($('lon').value);
+  if (isFinite(la) && isFinite(lo)) setPick(la, lo, { pan: true });
+});
+
+// Search: on Enter or the button only (Nominatim does not allow search-as-you-type)
+let searchCtl = null;
+$('searchForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return;
+  const ll = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (ll) { setPick(+ll[1], +ll[2], { zoom: 17 }); $('results').hidden = true; return; }
+  searchCtl?.abort(); searchCtl = new AbortController();
+  const ul = $('results');
+  ul.hidden = false; ul.innerHTML = '<li class="none">Searching…</li>';
+  try {
+    const res = await searchPlaces(q, searchCtl.signal);
+    if (!res.length) { ul.innerHTML = '<li class="none">No places found.</li>'; return; }
+    ul.innerHTML = res.map((r, i) => `<li tabindex="0" data-i="${i}">${esc(r.name || r.display_name.split(',')[0])}<small>${esc(r.display_name)}</small></li>`).join('');
+    for (const li of ul.children) {
+      const go = () => {
+        const r = res[+li.dataset.i];
+        const zoom = r.boundingbox && (Math.abs(r.boundingbox[1] - r.boundingbox[0]) > 0.05) ? 14 : 17;
+        setPick(+r.lat, +r.lon, { zoom, place: r });
+      };
+      li.addEventListener('click', go);
+      li.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } });
+    }
+  } catch (err) { if (!searchCtl.signal.aborted) ul.innerHTML = `<li class="none">Search failed: ${esc(err.message)}</li>`; }
+});
+
+$('pkOk').addEventListener('click', async () => {
+  if (!pick || loadCtl) return;
+  const target = editing;
+  const req = { lat: pick.lat, lon: pick.lon, R: +$('radius').value, place: pick.place, opts: { buildings: $('optBuildings').checked, exclude: $('optExclude').checked, map: $('optMap').checked } };
+  loadCtl = new AbortController();
+  const ctl = loadCtl;
+  $('pkOk').disabled = true;
+  try {
+    const site = await loadSite(req, ctl.signal, msg => setProg(msg));
+    loadCtl = null;
+    lastPick = { lat: req.lat, lon: req.lon };
+    closePicker();
+    applySite(target, req, site);
+  } catch (e) {
+    if (ctl.signal.aborted) return;
+    loadCtl = null;
+    setProg(`Could not add the location: ${e.message}`, true);
+  } finally { $('pkOk').disabled = false; }
+});
+
+// Put a loaded site on a new concept, or replace the location of an existing one
+function applySite(target, req, site) {
+  const auto = placeName(site.place, req.lat, req.lon);
+  let c = target;
+  if (c && concepts.includes(c)) {
+    if (c === active) { clearLines(); scene.remove(c.root); }
+    disposeRoot(c.root);
+    // a concept the user has not renamed takes the name of its new place
+    if (c.name === c.autoName) c.name = c.autoName = uniqueName(auto, c);
+  } else {
+    c = { id: ++conceptSeq, name: uniqueName(auto), tab: 'site', sort: 'dist', expanded: true, labels: [] };
+    c.autoName = c.name;
+    concepts.push(c);
+  }
+  // labels stay with a site that keeps its spot; a site moved elsewhere starts without them
+  if (c.lat !== req.lat || c.lon !== req.lon) c.labels = [];
+  Object.assign(c, { lat: req.lat, lon: req.lon, R: req.R, opts: req.opts,
+    place: site.place, meta: site.meta, climate: site.climate, ctx: site.ctx, root: site.root, thumb: '', view: null, sel: null });
+  showConcept(c, true);
+  const n = c.ctx.items.length;
+  const msgs = [];
+  if (req.opts.buildings) msgs.push(c.ctx.error ? `Buildings could not be loaded (${c.ctx.error}).` : `${n} building${n === 1 ? '' : 's'} imported${c.ctx.excluded ? ', the building at the pin left out' : ''}.`);
+  const other = site.errors.filter(([k]) => k !== 'osm').map(([k]) => ({ place: 'address', meta: 'elevation', climate: 'climate' }[k]));
+  if (other.length) msgs.push(`Not available: ${other.join(', ')}.`);
+  status(`${target ? 'Updated' : 'Added'} ${c.name}. ${msgs.join(' ')}`, !!c.ctx.error, 5000);
+}
+function uniqueName(base, self = null) {
+  const taken = new Set(concepts.filter(c => c !== self).map(c => c.name));
+  let name = base;
+  for (let k = 2; taken.has(name); k++) name = `${base} (${k})`;
+  return name;
+}
+function disposeRoot(root) {
+  root.traverse(o => {
+    o.geometry?.disposeBoundsTree?.(); o.geometry?.dispose();
+    if (o.material && o.material !== edgeMat) { o.material.map?.dispose(); o.material.dispose(); }
+  });
+}
+
+// =====================================================================================================
+// Active concept in the viewer
+// =====================================================================================================
+function showConcept(c, force = false) {
+  if (!c || (c === active && !force)) return;
+  setHover(null);
+  clearLines();
+  if (active && active !== c) { saveActive(); scene.remove(active.root); }
+  active = c;
+  c.expanded = true;
+  scene.add(c.root);
+  // frame the import area and the tall buildings in it
+  const maxH = c.ctx.items.reduce((m, i) => Math.max(m, i.h), 0);
+  center.set(0, Math.min(maxH, c.R) * 0.2, 0); radius = Math.hypot(c.R, Math.min(maxH, c.R * 1.5) * 0.5);
+  const R = c.R * 1.35;
+  sun.position.set(-0.45, 0.8, 0.55).normalize().multiplyScalar(R * 2.5);
+  sun.target.position.set(0, 0, 0);
+  const sc = sun.shadow.camera;
+  sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = R * 0.5; sc.far = R * 5;
+  sc.updateProjectionMatrix();
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = R * 0.0008;
+  applyLayers();
+  restoreView(c.view);
+  $('empty').hidden = true; $('compass').hidden = false; $('attrib').hidden = false;
+  for (const b of document.querySelectorAll('#rail button')) b.disabled = false;
+  renderConcepts();
+  selTag = null; placing = null; syncTagPane();
+  if (!c.thumb) requestAnimationFrame(() => requestAnimationFrame(snapThumb));
+}
+function restoreView(v) {
+  if (!v) { if (camera !== perspCam) setProjection(perspCam); fitView(); return; }
+  const cam = v.persp ? perspCam : orthoCam;
+  camera = cam; controls.object = cam;
+  perspCam.near = Math.max(0.5, radius / 400); perspCam.far = radius * 60; perspCam.updateProjectionMatrix();
+  orthoCam.near = -radius * 20; orthoCam.far = radius * 40; orthoCam.zoom = v.zoom; orthoHalfH = v.halfH; updateOrtho();
+  cam.position.copy(v.pos); cam.up.set(0, 1, 0);
+  controls.target.copy(v.target); cam.lookAt(v.target);
+  controls.update();
+  syncProjBtn();
+}
+function saveActive() {
+  if (!active) return;
+  active.view = { persp: camera === perspCam, pos: camera.position.clone(), target: controls.target.clone(), zoom: orthoCam.zoom, halfH: orthoHalfH };
+}
+function applyLayers() {
+  const c = active;
+  if (!c) return;
+  if (c.ctx.mesh) c.ctx.mesh.visible = c.ctx.edges.visible = layers.buildings;
+  const g = c.ctx.ground;   // with the map off the ground stays, plain
+  if (g.userData.tex) {
+    g.material.map = layers.map ? g.userData.tex : null;
+    g.material.color.set(layers.map ? 0xffffff : 0xf1f1f6);
+    g.material.needsUpdate = true;
+  }
+  c.ctx.ring.visible = layers.area;
+  c.ctx.pin.visible = layers.pin;
+  paintBuildings(c);
+  $('ramp').hidden = !layers.height;
+}
+for (const [id, k] of [['lyBuildings', 'buildings'], ['lyMap', 'map'], ['lyArea', 'area'], ['lyPin', 'pin'], ['lyHeight', 'height'], ['lyLabels', 'labels']])
+  $(id).addEventListener('change', e => { layers[k] = e.target.checked; applyLayers(); if (k === 'height' && active?.tab === 'context') renderTab(); });
+
+// Thumbnail: the whole import area from the south-east, crop 4:3
+function snapThumb() {
+  const c = active;
+  if (!c) return;
+  const cnv = renderer.domElement, w = cnv.width, h = cnv.height;
+  if (!w || !h) return;
+  const cam = new THREE.PerspectiveCamera(30, w / h, 1, c.R * 50);
+  const dir = new THREE.Vector3(1, 0.85, 1).normalize();
+  const fy = Math.min(1, (w * 3 / 4) / h);   // share of the canvas height inside the 4:3 crop
+  const dist = c.R * 0.85 / Math.tan(15 * D2R) / fy;
+  cam.position.copy(dir).multiplyScalar(dist); cam.lookAt(0, 0, 0);
+  const hlVis = hlLine?.visible, selVis = selLine?.visible;
+  if (hlLine) hlLine.visible = false; if (selLine) selLine.visible = false;
+  renderer.render(scene, cam);
+  const out = document.createElement('canvas');
+  out.width = 272; out.height = 204;
+  const cw = Math.min(w, h * 4 / 3), ch = cw * 3 / 4;
+  out.getContext('2d').drawImage(cnv, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, 272, 204);
+  if (hlLine) hlLine.visible = hlVis; if (selLine) selLine.visible = selVis;
+  try { c.thumb = out.toDataURL('image/jpeg', 0.85); } catch { c.thumb = ''; }
+  publishLoc(c);
+  const img = document.querySelector(`.concept[data-id="${c.id}"] .c-thumb`);
+  if (img && c.thumb) img.src = c.thumb;
+}
+
+// ---------------------------------------------------------------- highlight: hover (orange) and selection (blue)
+let hlLine = null, selLine = null, hoverIt = null;
+const outlineCache = new WeakMap();
+function outlineOf(it, mat) {
+  let pos = outlineCache.get(it);
+  if (!pos) { pos = edgePositions([it]); outlineCache.set(it, pos); }
+  const g = new LineSegmentsGeometry();
+  g.setPositions(pos);
+  const l = new LineSegments2(g, mat);
+  l.renderOrder = 3; l.raycast = () => {};
+  return l;
+}
+function setHover(it) {
+  if (it === hoverIt) return;
+  hoverIt = it;
+  if (hlLine) { scene.remove(hlLine); hlLine.geometry.dispose(); hlLine = null; }
+  if (it && layers.buildings) { hlLine = outlineOf(it, hlMat); scene.add(hlLine); }
+  for (const tr of document.querySelectorAll('#bTable tr.hl')) tr.classList.remove('hl');
+  if (it) document.querySelector(`#bTable tr[data-i="${it.idx}"]`)?.classList.add('hl');
+}
+function clearLines() {
+  setHover(null);
+  if (selLine) { scene.remove(selLine); selLine.geometry.dispose(); selLine = null; }
+}
+function setSelected(it, { scroll = false } = {}) {
+  if (!active) return;
+  active.sel = it;
+  if (selLine) { scene.remove(selLine); selLine.geometry.dispose(); selLine = null; }
+  if (it) { selLine = outlineOf(it, selMat); scene.add(selLine); }
+  for (const tr of document.querySelectorAll('#bTable tr.sel')) tr.classList.remove('sel');
+  const tr = it && document.querySelector(`#bTable tr[data-i="${it.idx}"]`);
+  if (tr) { tr.classList.add('sel'); if (scroll) { tr.scrollIntoView({ block: 'nearest' }); tr.classList.remove('flash'); void tr.offsetWidth; tr.classList.add('flash'); } }
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+ray.firstHitOnly = true;
+function itemAt(ev) {
+  const m = active?.ctx.mesh;
+  if (!m || !m.visible) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(m)[0];
+  if (!hit) return null;
+  const v = hit.face.a, vs = m.userData.vStart;
+  let lo = 0, hi = active.ctx.items.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (vs[mid] <= v) lo = mid; else hi = mid - 1; }
+  return active.ctx.items[lo];
+}
+const itemTitle = it => it.name || it.addr || it.type;
+let moveRaf = 0, downAt = null;
+renderer.domElement.addEventListener('pointermove', ev => {
+  if (ev.buttons) return;
+  cancelAnimationFrame(moveRaf);
+  moveRaf = requestAnimationFrame(() => {
+    const it = itemAt(ev);
+    setHover(it);
+    const th = $('toolHint');
+    if (it) { th.innerHTML = `<b>${esc(itemTitle(it))}</b> · ${it.h.toFixed(1)} m${it.src === 'est' ? ' (estimated)' : ''} · ${Math.round(it.dist)} m from the pin`; th.hidden = false; }
+    else th.hidden = true;
+    renderer.domElement.style.cursor = it ? 'pointer' : '';
+  });
+});
+renderer.domElement.addEventListener('pointerleave', () => { setHover(null); $('toolHint').hidden = true; });
+renderer.domElement.addEventListener('pointerdown', ev => { downAt = [ev.clientX, ev.clientY]; });
+renderer.domElement.addEventListener('pointerup', ev => {
+  if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 4) return;
+  if (tagClick(ev)) return;
+  const it = itemAt(ev);
+  if (it) {
+    if (!active.expanded || active.tab !== 'context') { active.expanded = true; active.tab = 'context'; renderConcepts(); }
+    setSelected(it, { scroll: true });
+  } else setSelected(null);
+});
+
+// =====================================================================================================
+// Work panel
+// =====================================================================================================
+const fmtLat = v => `${Math.abs(v).toFixed(5)}° ${v >= 0 ? 'N' : 'S'}`;
+const fmtLon = v => `${Math.abs(v).toFixed(5)}° ${v >= 0 ? 'E' : 'W'}`;
+function dms(v, pos, neg) { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), s = ((a - d) * 60 - m) * 60; return `${d}° ${m}′ ${s.toFixed(1)}″ ${v >= 0 ? pos : neg}`; }
+const n0 = v => v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('en-US');
+const n1 = v => v == null || !isFinite(v) ? '—' : v.toFixed(1);
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const TABS = {
+  site: { label: 'Site', icon: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>' },
+  climate: { label: 'Climate', icon: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v7"/><path d="M17 5h3M17 9h3"/>' },
+  sun: { label: 'Sun', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>' },
+  brief: { label: 'Codes and news', icon: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/>' },
+  context: { label: 'Context buildings', icon: '<path d="M3 21V9l5-3v15M8 21V4l7 3v14M15 21v-9l6 2v7M2 21h20"/><path d="M11 10h1M11 13h1M11 16h1"/>' },
+};
+const ICON_PIN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+const ICON_CHEV = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+const cardActs = (c, exp) => `<span class="c-acts">
+  <button class="c-act" data-act="move" title="Change the location" aria-label="Change the location of ${esc(c.name)}">${ICON_PIN}</button>
+  <button class="c-act del" data-act="delete" title="Delete this concept" aria-label="Delete concept ${esc(c.name)}">${ICON_TRASH}</button>
+  <button class="c-act ${exp ? 'up' : ''}" data-act="toggle" title="${exp ? 'Collapse' : 'Expand'}" aria-label="${exp ? 'Collapse' : 'Expand'} concept ${esc(c.name)}" aria-expanded="${exp}">${ICON_CHEV}</button></span>`;
+const resultsHtml = c => {
+  const el = c.meta?.elevation;
+  const cells = [['Latitude', `${c.lat.toFixed(4)}°`], ['Longitude', `${c.lon.toFixed(4)}°`], ['Elevation', el != null ? `${Math.round(el)} m` : '—'],
+    ['Buildings', c.opts.buildings ? (c.ctx.loaded ? n0(c.ctx.items.length) : '—') : 'off']];
+  return `<div class="results">${cells.map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join('')}</div>`;
+};
+
+function renderConcepts() {
+  $('workEmpty').hidden = concepts.length > 0;
+  $('concepts').innerHTML = concepts.map(c => !(c === active && c.expanded) ? `
+  <article class="concept collapsed ${c === active ? 'active' : ''}" data-id="${c.id}" tabindex="0" title="${c === active ? 'Shown in the viewer. Click to expand' : 'Click to open this concept'}" aria-label="${esc(c.name)}${c === active ? ', shown in the viewer' : ''}">
+    <div class="c-head">
+      <img class="c-thumb" alt="" ${c.thumb ? `src="${c.thumb}"` : ''}>
+      <div class="c-info"><div class="c-row"><div class="c-title">${esc(c.name)}</div>${cardActs(c, false)}</div>${resultsHtml(c)}</div>
+    </div>
+  </article>` : `
+  <article class="concept active" id="concept" data-id="${c.id}" aria-label="Active concept">
+    <div class="c-head">
+      <img class="c-thumb" alt="The site and its context" ${c.thumb ? `src="${c.thumb}"` : ''}>
+      <div class="c-info">
+        <div class="c-row"><input class="c-name" id="cName" value="${esc(c.name)}" aria-label="Concept name" spellcheck="false">${cardActs(c, true)}</div>
+        ${resultsHtml(c)}
+      </div>
+    </div>
+    <p class="c-meta">${esc(c.place?.display_name || `${fmtLat(c.lat)}, ${fmtLon(c.lon)}`)}</p>
+    <div class="cats" role="tablist" aria-label="Site information">
+      ${Object.entries(TABS).map(([k, t]) => `<button role="tab" data-tab="${k}" class="${c.tab === k ? 'on' : ''}" aria-selected="${c.tab === k}" title="${t.label}" aria-label="${t.label}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${t.icon}</svg></button>`).join('')}
+    </div>
+    <div id="tabBody" role="tabpanel"></div>
+  </article>`).join('');
+  for (const b of document.querySelectorAll('.cats button')) b.addEventListener('click', () => { active.tab = b.dataset.tab; renderConcepts(); });
+  $('cName')?.addEventListener('input', e => { active.name = e.target.value; clearTimeout(nameTimer); const c = active; nameTimer = setTimeout(() => publishLoc(c), 800); });
+  const byId = el => concepts.find(c => c.id === +el.closest('.concept').dataset.id);
+  for (const a of document.querySelectorAll('.concept.collapsed')) {
+    const open = () => expandConcept(byId(a));
+    a.addEventListener('click', open);
+    a.addEventListener('keydown', e => { if (e.target === a && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } });
+  }
+  for (const b of document.querySelectorAll('.c-act')) b.addEventListener('click', e => {
+    e.stopPropagation();
+    const c = byId(b);
+    if (b.dataset.act === 'move') { expandConcept(c); openPicker(c); }
+    else if (b.dataset.act === 'delete') askDelete(c);
+    else if (c === active && c.expanded) { c.expanded = false; renderConcepts(); }
+    else expandConcept(c);
+  });
+  renderTab();
+  $('concept')?.scrollIntoView({ block: 'nearest' });
+}
+function expandConcept(c) {
+  if (!c) return;
+  if (c === active) { c.expanded = true; renderConcepts(); } else showConcept(c);
+}
+
+function propsTable(rows) {
+  return `<div class="tbl"><table class="props"><tbody>${rows.filter(Boolean).map(([k, v, sub]) => `<tr><th>${k}</th><td>${v}${sub ? `<small>${sub}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function renderTab() {
+  const box = $('tabBody');
+  if (!box || !active) return;
+  const c = active;
+  if (c.tab === 'site') {
+    const a = c.place?.address || {};
+    const tz = c.meta?.timezone;
+    const off = c.meta?.utc_offset_seconds;
+    const offStr = off != null ? `UTC${off >= 0 ? '+' : '−'}${String(Math.floor(Math.abs(off) / 3600)).padStart(2, '0')}:${String(Math.abs(off) / 60 % 60).padStart(2, '0')}` : '';
+    const street = [a.house_number, a.road || a.pedestrian].filter(Boolean).join(' ');
+    const osm = `https://www.openstreetmap.org/?mlat=${c.lat.toFixed(6)}&mlon=${c.lon.toFixed(6)}#map=18/${c.lat.toFixed(6)}/${c.lon.toFixed(6)}`;
+    box.innerHTML = `<h3 class="tab-title">Site<a class="link" href="${osm}" target="_blank" rel="noopener">Open in OpenStreetMap</a></h3>` + propsTable([
+      c.place?.name && ['Place', esc(c.place.name)],
+      street && ['Street', esc(street)],
+      (a.city || a.town || a.village) && ['City', esc(a.city || a.town || a.village), esc([a.suburb, a.postcode].filter(Boolean).join(' · '))],
+      (a.state || a.county) && ['Region', esc(a.state || a.county)],
+      a.country && ['Country', esc(a.country), a.country_code ? a.country_code.toUpperCase() : ''],
+      ['Latitude', fmtLat(c.lat), dms(c.lat, 'N', 'S')],
+      ['Longitude', fmtLon(c.lon), dms(c.lon, 'E', 'W')],
+      ['Elevation', c.meta?.elevation != null ? `${Math.round(c.meta.elevation)} m` : '—', 'above sea level'],
+      ['Time zone', tz ? esc(tz) : '—', esc([c.meta?.timezone_abbreviation, offStr].filter(Boolean).join(' · '))],
+      ['Hemisphere', `${c.lat >= 0 ? 'Northern' : 'Southern'}`, `Sun mostly from the ${c.lat >= 0 ? 'south' : 'north'}`],
+      ['Import radius', c.opts.buildings ? `${c.R} m` : 'Buildings off'],
+    ]) + (c.place ? '' : '<p class="hint">The address could not be looked up for this location.</p>');
+  } else if (c.tab === 'climate') {
+    const k = c.climate;
+    if (!k) { box.innerHTML = '<h3 class="tab-title">Climate</h3><p class="empty-tab">Climate data could not be loaded for this location.</p>'; return; }
+    box.innerHTML = `<h3 class="tab-title">Climate<small>Measured year ${k.year}, Open-Meteo (ERA5)</small></h3>
+      <div class="stats four"><div>Mean<b>${n1(k.mean)} °C</b></div><div>Rain<b>${n0(k.prec)} mm</b></div><div>Sunshine<b>${n0(k.sunH)} h</b></div><div>Solar<b>${n0(k.rad)}</b>kWh/m²</div></div>` +
+      propsTable([
+        ['Warmest month', `${MONTHS[k.warm]} · ${n1(k.months[k.warm].mean)} °C`, `highest ${n1(k.tmax)} °C`],
+        ['Coldest month', `${MONTHS[k.cold]} · ${n1(k.months[k.cold].mean)} °C`, `lowest ${n1(k.tmin)} °C`],
+        ['Heating degree days', `${n0(k.hdd)} K·d`, 'base 18 °C'],
+        ['Cooling degree days', `${n0(k.cdd)} K·d`, 'base 18 °C'],
+        ['Global horizontal radiation', `${n0(k.rad)} kWh/m²`, 'per year'],
+        ['Wind', `${n1(k.wind)} km/h`, k.windDir != null ? `mean daily maximum · mostly from ${COMPASS[Math.round(k.windDir / 22.5) % 16]}` : 'mean daily maximum'],
+      ]) +
+      `<h3 class="tab-title" style="margin-top:14px">By month</h3><div class="tbl"><table class="cons"><thead><tr><th>Month</th><th class="num">Mean °C</th><th class="num">Min</th><th class="num">Max</th><th class="num">Rain mm</th><th class="num">Sun h</th></tr></thead><tbody>
+      ${k.months.map((m, i) => `<tr><td>${MONTHS[i]}</td><td class="num">${n1(m.mean)}</td><td class="num">${n1(m.min)}</td><td class="num">${n1(m.max)}</td><td class="num">${n0(m.prec)}</td><td class="num">${n0(m.sun)}</td></tr>`).join('')}</tbody></table></div>`;
+  } else if (c.tab === 'sun') {
+    const y = new Date().getFullYear();
+    const tz = c.meta?.timezone;
+    const tfmt = d => { try { return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz || 'UTC' }); } catch { return d.toISOString().slice(11, 16); } };
+    const days = [['March equinox', 3, 20], ['June solstice', 6, 21], ['September equinox', 9, 22], ['December solstice', 12, 21]];
+    const today = new Date();
+    days.push(['Today', today.getMonth() + 1, today.getDate()]);
+    const rows = days.map(([n, m, d]) => {
+      const s = sunDay(c.lat, c.lon, y, m, d);
+      const len = s.dayLen;
+      return `<tr><td class="bn">${n}<small>${d} ${MONTHS[m - 1]}</small></td><td class="num">${s.polar ? (s.polar === 'day' ? 'Up all day' : 'Polar night') : tfmt(s.rise)}</td><td class="num">${s.polar ? '' : tfmt(s.set)}</td><td class="num">${Math.floor(Math.round(len * 60) / 60)}h ${String(Math.round(len * 60) % 60).padStart(2, '0')}</td><td class="num">${s.alt > 0 ? s.alt.toFixed(1) + '°' : '—'}</td></tr>`;
+    }).join('');
+    const summer = c.lat >= 0 ? sunDay(c.lat, c.lon, y, 6, 21) : sunDay(c.lat, c.lon, y, 12, 21);
+    const winter = c.lat >= 0 ? sunDay(c.lat, c.lon, y, 12, 21) : sunDay(c.lat, c.lon, y, 6, 21);
+    box.innerHTML = `<h3 class="tab-title">Sun<small>Local time${tz ? `, ${esc(tz)}` : ' (UTC)'}</small></h3>
+      <div class="stats"><div>Summer noon sun<b>${n1(summer.alt)}°</b></div><div>Winter noon sun<b>${winter.alt > 0 ? n1(winter.alt) + '°' : '—'}</b></div><div>Longest day<b>${n1(summer.dayLen)} h</b></div></div>
+      <div class="tbl"><table class="cons"><thead><tr><th>Day</th><th class="num">Sunrise</th><th class="num">Sunset</th><th class="num">Day length</th><th class="num">Noon altitude</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="hint">Noon altitude is the height of the sun above the horizon at solar noon. In winter a building casts a shadow about ${winter.alt > 0 ? n1(1 / Math.tan(winter.alt * D2R)) : '—'} times its height at noon.</p>`;
+  } else if (c.tab === 'brief') renderBriefTab(box);
+  else renderContextTab(box);
+}
+
+function renderContextTab(box) {
+  const c = active, x = c.ctx;
+  const head = `<h3 class="tab-title">Context buildings<small>OpenStreetMap, within ${c.R} m</small></h3>`;
+  if (!c.opts.buildings) { box.innerHTML = head + `<p class="empty-tab">Buildings were not imported. <button class="text" id="reimport">Import buildings</button></p>`; $('reimport').onclick = reimport; return; }
+  if (x.error) { box.innerHTML = head + `<p class="empty-tab">The buildings could not be loaded (${esc(x.error)}). <button class="text" id="reimport">Try again</button></p>`; $('reimport').onclick = reimport; return; }
+  const its = x.items;
+  if (!its.length) { box.innerHTML = head + '<p class="empty-tab">OpenStreetMap has no buildings mapped within this radius.</p>'; return; }
+  const inR = its.filter(i => i.dist <= c.R);
+  const cover = inR.reduce((s, i) => s + i.area, 0) / (Math.PI * c.R * c.R) * 100;
+  const tall = its.reduce((a, b) => b.h > a.h ? b : a);
+  const mean = its.reduce((s, i) => s + i.h, 0) / its.length;
+  const nTag = its.filter(i => i.src !== 'est').length;
+  const sorted = [...its].sort(c.sort === 'h' ? (a, b) => b.h - a.h : (a, b) => a.dist - b.dist);
+  const LIMIT = 400;
+  box.innerHTML = head + `
+    <div class="stats"><div>Buildings<b>${n0(its.length)}</b></div><div>Tallest<b>${n1(tall.h)} m</b></div><div>Mean height<b>${n1(mean)} m</b></div>
+      <div>Site coverage<b>${n0(cover)} %</b></div><div>Footprint<b>${n0(inR.reduce((s, i) => s + i.area, 0) / 1000)}k m²</b></div><div>Height known<b>${n0(nTag / its.length * 100)} %</b></div></div>
+    ${x.excluded ? `<p class="hint" style="margin:-4px 0 10px">Left out at the pin: <b>${esc(itemTitle(x.excluded))}</b>, ${n1(x.excluded.h)} m.</p>` : its.some(i => i.site) ? `<p class="hint" style="margin:-4px 0 10px"><span class="sw" style="display:inline-block;width:12px;height:12px;background:${SITE_COLOR};border:1px solid rgba(0,0,0,.25);border-radius:2px;vertical-align:-1px"></span> The building at the pin is shown in yellow.</p>` : ''}
+    <div class="tbl tall"><table class="cons" id="bTable"><thead><tr><th></th><th>Building</th>
+      <th class="num"><button class="text ${c.sort === 'h' ? 'on' : ''}" data-sort="h" title="Sort by height">Height ${c.sort === 'h' ? '↓' : ''}</button></th><th class="num">Levels</th>
+      <th class="num"><button class="text ${c.sort === 'dist' ? 'on' : ''}" data-sort="dist" title="Sort by distance">Distance ${c.sort === 'dist' ? '↑' : ''}</button></th></tr></thead><tbody>
+    ${sorted.slice(0, LIMIT).map(i => `<tr data-i="${i.idx}"><td><i class="sw" style="background:${colorOf(i)}"></i></td><td class="bn">${esc(i.name || i.addr || i.type)}${i.site ? '<span class="tag">at the pin</span>' : ''}<small>${esc(i.name ? i.type : i.addr ? i.type : '')}${i.parts ? ` · ${i.parts} parts` : ''}</small></td>
+      <td class="num">${n1(i.h)}${i.src === 'est' ? '<span class="tag est" title="No height or levels in OpenStreetMap: typical height for the type">est.</span>' : ''}</td><td class="num">${i.levels ?? '—'}</td><td class="num">${n0(i.dist)} m</td></tr>`).join('')}
+    </tbody></table></div>
+    ${sorted.length > LIMIT ? `<p class="hint">The ${LIMIT} ${c.sort === 'h' ? 'tallest' : 'nearest'} of ${n0(sorted.length)} buildings are listed.</p>` : ''}
+    <p class="hint">Point at a building in the list or the viewer to find it; click to select it.</p>`;
+  for (const b of box.querySelectorAll('[data-sort]')) b.onclick = () => { c.sort = b.dataset.sort; renderTab(); };
+  const tb = $('bTable').tBodies[0];
+  tb.addEventListener('mouseover', e => { const tr = e.target.closest('tr'); if (tr) setHover(its[+tr.dataset.i]); });
+  tb.addEventListener('mouseleave', () => setHover(null));
+  tb.addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) setSelected(its[+tr.dataset.i]); });
+  if (c.sel && its.includes(c.sel)) setSelected(c.sel);
+}
+
+// =====================================================================================================
+// Codes and news: a made-up look-up of the zoning and building-code rules of the site and of the news about
+// construction around it. Everything is invented for the demo, but follows the site: its country and city, its
+// climate and elevation, the height and density of the context buildings and the names of nearby streets and places.
+// The same site always gives the same answers (the numbers are seeded by its coordinates).
+// =====================================================================================================
+function briefRng(c) {
+  let h = 2166136261;
+  for (const ch of `${c.lat.toFixed(4)},${c.lon.toFixed(4)}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h += 0x6D2B79F5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const BRIEF_SEISMIC = new Set(['jp', 'nz', 'it', 'tr', 'gr', 'cl', 'mx', 'pe', 'id', 'ph', 'ir', 'np', 'ec', 'co', 'tw']);
+function briefOf(c) {
+  const r = briefRng(c), pick = a => a[Math.floor(r() * a.length)], a = c.place?.address || {};
+  const cc = (a.country_code || '').toLowerCase(), city = a.city || a.town || a.village || a.county || 'the city';
+  const area = a.suburb || a.neighbourhood || a.quarter || a.city_district || city;
+  const district = a.borough || (cc === 'gb' ? a.city_district : null);
+  const authority = district ? `${district}${/council/i.test(district) ? '' : ' Council'}` : `${city} ${cc === 'us' ? 'Department of Buildings' : 'Planning Office'}`;
+  const its = c.ctx?.items || [];
+  const mean = its.length ? its.reduce((s, i) => s + i.h, 0) / its.length : 9;
+  const tall = its.length ? Math.max(...its.map(i => i.h)) : 12;
+  const inR = its.filter(i => i.dist <= c.R), cover = c.R ? inR.reduce((s, i) => s + i.area, 0) / (Math.PI * c.R * c.R) * 100 : 20;
+  const dens = mean > 22 || cover > 45 ? 'high' : mean > 11 || cover > 25 ? 'medium' : 'low';
+  const k = c.climate, hdd = k?.hdd ?? 2500, coldMin = k ? k.months[k.cold].min : 2, elev = c.meta?.elevation ?? 30;
+  const year = new Date().getFullYear();
+  const FW = {
+    gb: { code: 'Building Regulations 2010, Approved Documents A to S', energy: 'Approved Document L (Future Homes Standard)', plan: 'Local Plan and London Plan' },
+    us: { code: 'International Building Code 2024 with local amendments', energy: 'IECC 2024 / ASHRAE 90.1-2022', plan: 'Zoning Resolution' },
+    de: { code: 'Landesbauordnung (state building code)', energy: 'Gebäudeenergiegesetz GEG 2024', plan: 'Bebauungsplan (local development plan)' },
+    fr: { code: "Code de la construction et de l'habitation", energy: 'RE2020', plan: "Plan local d'urbanisme (PLU)" },
+    ca: { code: 'National Building Code of Canada 2020 with provincial amendments', energy: 'NECB 2020', plan: 'Zoning By-law' },
+    au: { code: 'National Construction Code 2022', energy: 'NCC Section J', plan: 'Local Environmental Plan' },
+  }[cc] || { code: `${a.country || 'National'} building code`, energy: 'National energy requirements for buildings', plan: 'Local land-use plan' };
+  // zoning
+  const Z = {
+    high: { code: pick(['C-4', 'CBD-2', 'MXD-5']), name: 'Central mixed use, high density', far: 5 + r() * 3, cov: 80, set: [0, 0, 3], park: 'Car-free; 1 cycle space per 40 m²' },
+    medium: { code: pick(['MU-2', 'MX-3', 'C-2']), name: 'Mixed use, medium density', far: 2 + r() * 1.5, cov: 60, set: [3, 1.5, 6], park: '0.5 car spaces per home; 1 cycle space per 60 m²' },
+    low: { code: pick(['R-2', 'RS-1', 'R-3']), name: 'Residential, low density', far: 0.6 + r() * 0.6, cov: 40, set: [6, 3, 8], park: '1 car space per home; 2 cycle spaces per home' },
+  }[dens];
+  const maxH = Math.max(10, Math.round(Math.min(tall * 1.1, Math.max(mean * 1.6, 12)) * 2) / 2);
+  const conservation = r() < (dens === 'low' ? 0.2 : 0.4);
+  const flood = elev < 5 ? ['Zone 3', 'high: a flood risk assessment and raised ground floor (+0.6 m) are required', 'risk'] : elev < 15 ? ['Zone 2', 'medium: a flood risk assessment is required', 'check'] : ['Zone 1', 'low', 'ok'];
+  const snow = coldMin < -8 ? 1.5 : coldMin < -2 ? 0.8 : coldMin < 2 ? 0.5 : 0.3;
+  const wind = Math.round((k?.wind ?? 25) / 3.6 * 1.25 + 8);
+  const seismic = BRIEF_SEISMIC.has(cc) || (cc === 'us' && c.lon < -114) ? ['High', 'Ductile frames or shear walls, site-specific seismic study', 'risk'] : ['Low', 'No special seismic design beyond the standard load combinations', 'ok'];
+  const U = hdd > 3500 ? [0.15, 0.12, 0.9, 1.5] : hdd > 2000 ? [0.18, 0.13, 1.2, 3] : hdd > 1000 ? [0.26, 0.16, 1.4, 5] : [0.35, 0.25, 1.8, 7];
+  const fire = maxH > 18 ? 'Sprinklers throughout; two escape stairs above 18 m; firefighting lift above 30 m' : 'Single escape stair allowed; smoke ventilation to the stair';
+  const code = [
+    ['Zoning', `${Z.code} · ${Z.name}`, `${FW.plan}, ${authority}`, 'info'],
+    ['Maximum height', `${maxH} m`, `about ${Math.max(1, Math.floor(maxH / 3.3))} storeys; neighbours average ${n1(mean)} m`, 'limit'],
+    ['Floor area ratio', `${Z.far.toFixed(1)}`, 'gross floor area over site area', 'limit'],
+    ['Site coverage', `${Z.cov}% max.`, `the area around the pin is ${n0(cover)}% built today`, 'limit'],
+    ['Setbacks', Z.set[0] || Z.set[1] ? `${Z.set[0]} m front · ${Z.set[1]} m side · ${Z.set[2]} m rear` : `Build to the street line · ${Z.set[2]} m rear`, '', 'limit'],
+    ['Parking', Z.park, '', 'info'],
+    conservation ? ['Heritage', `${area} Conservation Area`, 'design review of facades, materials and roofline; no demolition without consent', 'check'] : ['Heritage', 'Not in a conservation area', 'listed buildings nearby may still need their setting respected', 'ok'],
+    ['Flood risk', flood[0], flood[1], flood[2]],
+    ['Seismic design', seismic[0], seismic[1], seismic[2]],
+    ['Snow load', `${snow.toFixed(1)} kN/m²`, `ground snow load, coldest month ${k ? n1(coldMin) + ' °C' : 'not known'}`, 'info'],
+    ['Wind speed', `${wind} m/s`, 'basic wind speed for structure and cladding', 'info'],
+    ['Energy', `Walls U ≤ ${U[0]} · roof ${U[1]} · windows ${U[2]} W/m²K`, `${FW.energy}; airtightness ≤ ${U[3]} m³/h·m² at 50 Pa`, 'limit'],
+    ['Fire safety', fire, '', maxH > 18 ? 'check' : 'info'],
+    ['Accessibility', 'Step-free entrances and lifts to every floor', dens === 'low' ? '10% of homes adaptable' : '10% of homes wheelchair accessible', 'info'],
+    cover > 30 ? ['Daylight to neighbours', '25° and 45° tests', 'a daylight and sunlight study is expected with the application', 'check'] : null,
+    dens !== 'low' ? ['Greening', `Urban greening factor ${dens === 'high' ? '0.3' : '0.4'}`, 'green roofs, planting and permeable paving count toward it', 'check'] : ['Greening', 'Keep 30% of the site permeable', '', 'info'],
+  ].filter(Boolean);
+  // news
+  const streets = [...new Set([a.road, a.pedestrian, ...its.map(i => { const w = (i.addr || '').split(/\s+/); while (w.length && /\d/.test(w[0])) w.shift(); return w.join(' '); })].filter(s => s && s.length > 3 && !/\d/.test(s)))];
+  const named = its.filter(i => i.name && i.dist > 20).sort((x, y) => x.dist - y.dist);
+  const street = () => streets.length ? pick(streets) : `${area} High Street`;
+  const place = () => named.length ? pick(named.slice(0, 12)) : { name: `${area} Square`, dist: 150 + Math.round(r() * 300) };
+  const near = d => d < 1000 ? `${Math.round(d / 10) * 10} m away` : `${(d / 1000).toFixed(1)} km away`;
+  const paper = [`${city} Courier`, `${area} Gazette`, 'Building Site Weekly', `${city} Planning Portal`, 'Construction Daily'];
+  const T = [
+    () => { const n = Math.round(maxH / 3.3 + 2 + r() * 6), s = street(), d = 80 + r() * 350; return { h: `${n}-storey scheme approved on ${s}`, t: `${authority} approved ${n} storeys with ${Math.round(40 + r() * 160)} homes over ground-floor shops. Work is expected to start next year; it may shade the site from the ${pick(['south', 'south-west', 'west', 'east'])}.`, d, imp: 'Context', kind: 'check', src: `${city} Planning Portal` }; },
+    () => { const s = street(); return { h: `Lane closures on ${s} for utility upgrades`, t: `Water and power mains are being replaced over ${Math.round(6 + r() * 14)} weeks. Deliveries and crane access to sites on the street need a traffic plan.`, d: 30 + r() * 200, imp: 'Access', kind: 'risk', src: pick(paper) }; },
+    () => { const p = place(); return { about: p.name, h: `New ${pick(['tram stop', 'rapid bus stop', 'cycle superhighway', 'metro entrance'])} planned near ${p.name}`, t: `The route opens in ${year + 1 + Math.floor(r() * 2)}. Better transit can lower parking needs and justify more density on nearby sites.`, d: p.dist, imp: 'Opportunity', kind: 'ok', src: pick(paper) }; },
+    () => ({ h: `${city} consults on a tall buildings policy`, t: `The draft names ${area} as ${dens === 'high' ? 'suitable for tall buildings in places' : 'not suitable for tall buildings'} and asks for 3D models with every application above ${Math.round(maxH)} m.`, d: null, imp: 'Policy', kind: 'check', src: `${city} Planning Portal` }),
+    () => ({ h: `Stricter energy rules from January ${year + 1}`, t: `New buildings must cut carbon by a further ${Math.round(20 + r() * 15)}% and be ready for heat pumps; designs submitted before then follow the current rules.`, d: null, imp: 'Policy', kind: 'check', src: 'Construction Daily' }),
+    () => { const p = place(); return { about: p.name, h: `${p.name} listed for its architecture`, t: `New buildings within sight of it will be reviewed for scale and materials.`, d: p.dist, imp: 'Heritage', kind: 'risk', src: `${area} Gazette` }; },
+    () => { const p = place(); return { about: p.name, h: `Work starts on the refurbishment of ${p.name}`, t: `A tower crane goes up this month for about ${Math.round(12 + r() * 18)} months. Noise limits apply from 8:00 to 18:00 on weekdays.`, d: p.dist, imp: 'Context', kind: 'info', src: 'Building Site Weekly' }; },
+    () => ({ h: `${area}: ${pick(['homes', 'office space', 'retail space'])} in demand`, t: `Prices rose ${Math.round(3 + r() * 9)}% in a year and vacancies are at a ${Math.round(5 + r() * 10)}-year low.`, d: null, imp: 'Market', kind: 'ok', src: `${city} Courier` }),
+    () => ({ h: `District heating network to reach ${area}`, t: `New buildings within 500 m will be expected to connect from ${year + 2}, which can replace their own boilers or heat pumps.`, d: 200 + r() * 500, imp: 'Opportunity', kind: 'ok', src: `${city} Planning Portal` }),
+  ];
+  const order = T.map((f, i) => [r(), i]).sort((x, y) => x[0] - y[0]).slice(0, 6).map(x => x[1]);
+  const today = Date.now();
+  const PICS = ['scheme', 'roadworks', 'transit', 'policy', 'energy', 'heritage', 'crane', 'market', 'heating'];
+  const news = order.map(i => ({ ...T[i](), pic: PICS[i] })).map(n => ({ ...n, date: new Date(today - (3 + Math.floor(r() * 520)) * 864e5), d: n.d == null ? null : near(n.d) })).sort((x, y) => y.date - x.date);
+  return { fw: FW, zone: Z, maxH, cover, code, news, authority };
+}
+
+// ---------- pictures for the news: photos taken around the site (Wikimedia Commons), credited; drawings when there are none
+async function newsPictures(c) {
+  if (Array.isArray(c.newsPics)) return c.newsPics;
+  const R = Math.min(1500, Math.max(500, (c.R || 200) * 3)), at = `${c.lat.toFixed(5)}|${c.lon.toFixed(5)}`;
+  const strip = h => { const d = document.createElement('div'); d.innerHTML = String(h || ''); return d.textContent.replace(/\s+/g, ' ').trim(); };
+  const get = async url => { const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000); try { return await (await fetch(url, { signal: ctl.signal })).json(); } finally { clearTimeout(t); } };
+  const credit = m => ({ artist: strip(m?.Artist?.value).slice(0, 60) || 'Unknown author', license: strip(m?.LicenseShortName?.value) || '' });
+  const out = [], seen = new Set();
+  // 1. the lead photos of the Wikipedia articles about the places around the site: buildings, streets, stations
+  try {
+    const j = await get(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggscoord=${at}&ggsradius=${Math.round(R)}&ggslimit=60&prop=pageimages&piprop=thumbnail|name&pithumbsize=640&pilicense=free`);
+    const pages = Object.values(j.query?.pages || {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+      .filter(p => p.thumbnail && p.pageimage && /\.jpe?g$/i.test(p.pageimage) && p.thumbnail.width >= p.thumbnail.height * 1.1 && !PIC_AVOID.test(p.title));
+    let meta = {};
+    if (pages.length) {
+      const m = await get(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo&iiprop=extmetadata|url&iiextmetadatafilter=Artist|LicenseShortName&titles=${encodeURIComponent(pages.slice(0, 50).map(p => 'File:' + p.pageimage).join('|'))}`).catch(() => null);
+      for (const p of Object.values(m?.query?.pages || {})) if (p.imageinfo) meta[p.title.replace(/^File:/, '').replace(/ /g, '_')] = p.imageinfo[0];
+    }
+    for (const p of pages.slice(0, 50)) {
+      const ii = meta[p.pageimage];
+      if (seen.has(p.pageimage)) continue;
+      seen.add(p.pageimage);
+      out.push({ src: p.thumbnail.source, page: ii?.descriptionurl || `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.pageimage)}`, title: p.title, place: true, ...credit(ii?.extmetadata) });
+    }
+  } catch (e) { console.warn('No Wikipedia pictures for the news', e); }
+  // 2. photos taken around the site on Wikimedia Commons, as extras (filtered when the pictures are chosen)
+  try {
+    const j = await get(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggscoord=${at}&ggsradius=${Math.round(R)}&ggslimit=100&ggsnamespace=6&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=640&iiextmetadatafilter=Artist|LicenseShortName|ObjectName`);
+    for (const p of Object.values(j.query?.pages || {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0))) {
+      const ii = p.imageinfo?.[0], name = p.title.replace(/^File:/, '').replace(/ /g, '_');
+      if (!ii || ii.mime !== 'image/jpeg' || ii.width < 800 || ii.width < ii.height * 1.15 || seen.has(name)) continue;
+      seen.add(name);
+      const m = ii.extmetadata || {};
+      out.push({ src: ii.thumburl, page: ii.descriptionurl, title: strip(m.ObjectName?.value) || p.title.replace(/^File:/, '').replace(/\.\w+$/, '').replace(/[_-]+/g, ' '), ...credit(m) });
+      if (out.length > 90) break;
+    }
+  } catch (e) { console.warn('No Commons pictures for the news', e); }
+  c.newsPics = out;
+  return out;
+}
+// a photo for each story: one showing the place it is about, else one that fits the kind of story (streets for road
+// works, cranes and buildings for schemes, stations for transit…), never photos of events, and no two of a series
+const PIC_WORDS = {
+  scheme: /construct|crane|scaffold|development|building|tower|site|block|redevelop/, roadworks: /road|street|works|traffic|bus|junction|lane|pavement/,
+  transit: /station|bus|tube|underground|metro|tram|rail|stop|cycle|bike/, policy: /skyline|view|panorama|rooftop|tower|aerial|street/,
+  energy: /roof|house|building|facade|solar|street/, heritage: /church|column|monument|gallery|museum|listed|facade|historic|theatre|hall/,
+  crane: /crane|scaffold|construct|works|restoration|refurb/, market: /street|shop|market|square|building|view/, heating: /street|road|works|pipe|building/,
+};
+const PIC_AVOID = /\b(danc|festiv|parade|concert|protest|march|celebrat|new year|cny|crowd|people|wedding|demonstrat|vigil|perform|band|choir|lion|dragon|statue of|bust|detail|sculpt|plinth|exhibit|artwork|installation|interior|inside|room|central hall|portrait|mr |mrs |sir |lord |queen|king|prince|mp\b|mayor|minister|rally|christmas|diwali|eid|pride|marathon|football|fans)|'[^']+' by /i;
+// only photos of places: the title names a kind of place or a place nearby (so no portraits of people next to made-up stories)
+const PIC_PLACE = /\b(street|square|road|lane|avenue|place|building|house|church|cathedral|chapel|gallery|museum|station|view|panorama|panoramio|skyline|tower|column|monument|bridge|hotel|theatre|theater|bank|market|construction|crane|scaffold|facade|façade|corner|junction|night|rooftop|aerial|park|garden|hall|office|block|plaza|platz|strasse|straße|rue|via|calle)\b/i;
+function pictureNews(news, pics, names = []) {
+  if (!pics?.length) return news.map(() => null);
+  const near = names.map(n => n.toLowerCase()).filter(n => n.length > 4);
+  const series = new Set(), ok = pics.map((p, i) => {
+    const t = p.title.toLowerCase(), stem = t.replace(/\(?\d+\)?|[-_,.]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (PIC_AVOID.test(p.title) || /\b(1[0-8]\d\d|19[0-4]\d)\b/.test(p.title) || series.has(stem)) return false;
+    if (!p.place && !PIC_PLACE.test(p.title) && !near.some(n => t.includes(n))) return false;
+    series.add(stem); return true;
+  });
+  const used = new Set();
+  return news.map(n => {
+    const words = (n.about || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 3 && !['street', 'house', 'building', 'square', 'road', 'saint', 'the'].includes(w));
+    let best = -1, top = -1e9;
+    pics.forEach((p, i) => {
+      if (used.has(i) || !ok[i]) return;
+      const t = p.title.toLowerCase();
+      const sc = words.filter(w => t.includes(w)).length * 10 + ((PIC_WORDS[n.pic] || /street/).test(t) ? 4 : 0) - i * 0.05;
+      if (sc > top) { top = sc; best = i; }
+    });
+    if (best < 0) return null;
+    used.add(best);
+    return pics[best];
+  });
+}
+// drawings of the kind of story, when there is no photo
+const NEWS_ART = {
+  scheme: '<rect x="30" y="38" width="26" height="44" fill="#9fb4c8"/><rect x="62" y="18" width="34" height="64" fill="#6d8fb0"/><rect x="102" y="44" width="28" height="38" fill="#b7c7d6"/>' + [0, 1, 2, 3, 4, 5].map(i => `<rect x="68" y="${24 + i * 9}" width="22" height="3" fill="#dbe6f0"/>`).join(''),
+  roadworks: '<rect x="0" y="70" width="160" height="30" fill="#5d646b"/><rect x="0" y="83" width="160" height="2" fill="#f2f2f2" stroke-dasharray="10 8"/><path d="M40 82l9-30 9 30z" fill="#ff7d00"/><rect x="43" y="64" width="12" height="4" fill="#fff"/><path d="M98 82l9-30 9 30z" fill="#ff7d00"/><rect x="101" y="64" width="12" height="4" fill="#fff"/><rect x="60" y="66" width="36" height="8" fill="#fff"/><path d="M60 66h6l-6 8zM72 66h6l-6 8zM84 66h6l-6 8z" fill="#da212c"/>',
+  transit: '<rect x="0" y="80" width="160" height="20" fill="#7a8590"/><path d="M0 80h160" stroke="#3b4248" stroke-width="2"/><rect x="34" y="44" width="92" height="32" rx="8" fill="#0063a3"/><rect x="42" y="50" width="16" height="12" rx="2" fill="#cfe4f5"/><rect x="62" y="50" width="16" height="12" rx="2" fill="#cfe4f5"/><rect x="82" y="50" width="16" height="12" rx="2" fill="#cfe4f5"/><rect x="102" y="50" width="16" height="12" rx="2" fill="#cfe4f5"/><path d="M80 44V30M70 30h20" stroke="#3b4248" stroke-width="2"/><circle cx="52" cy="78" r="4" fill="#252a2e"/><circle cx="108" cy="78" r="4" fill="#252a2e"/>',
+  policy: '<rect x="20" y="40" width="20" height="42" fill="#9fb4c8"/><rect x="44" y="22" width="22" height="60" fill="#6d8fb0"/><rect x="70" y="30" width="18" height="52" fill="#8aa5c0"/><rect x="92" y="12" width="20" height="70" fill="#4e7397"/><rect x="116" y="46" width="24" height="36" fill="#b7c7d6"/><path d="M10 26h40" stroke="#da212c" stroke-width="2" stroke-dasharray="4 3"/>',
+  energy: '<rect x="44" y="40" width="72" height="42" fill="#e0e1e9"/><path d="M38 42l42-24 42 24z" fill="#6d8fb0"/><path d="M56 36l30-17 22 13" fill="none"/><rect x="58" y="28" width="44" height="6" fill="#1a3f66" transform="rotate(-30 80 31)"/><rect x="58" y="54" width="14" height="14" fill="#cfe4f5"/><rect x="88" y="54" width="14" height="28" fill="#8a6b4b"/><path d="M128 52a8 8 0 1 0 0.1 0" fill="#fbad26"/>',
+  heritage: '<path d="M30 40l50-20 50 20z" fill="#c9b99a"/><rect x="34" y="40" width="92" height="6" fill="#bba985"/>' + [0, 1, 2, 3, 4].map(i => `<rect x="${40 + i * 18}" y="48" width="8" height="30" fill="#e6dcc6"/>`).join('') + '<rect x="30" y="78" width="100" height="6" fill="#bba985"/>',
+  crane: '<rect x="50" y="46" width="44" height="36" fill="#b7c7d6"/><path d="M50 46h44M50 58h44M50 70h44M64 46v36M80 46v36" stroke="#e0e1e9"/><path d="M112 82V18M112 18H44M112 24l-56-6M112 18l14 0" stroke="#fbad26" stroke-width="3"/><path d="M60 18v18" stroke="#3b4248"/><rect x="56" y="36" width="8" height="5" fill="#3b4248"/><rect x="124" y="16" width="8" height="8" fill="#3b4248"/>',
+  market: '<rect x="20" y="20" width="120" height="62" rx="3" fill="#fff"/><path d="M30 72l22-16 18 8 22-22 18 6 20-20" fill="none" stroke="#0063a3" stroke-width="3" stroke-linejoin="round"/><path d="M30 76h104" stroke="#cbcdd6"/><circle cx="130" cy="28" r="4" fill="#0063a3"/>',
+  heating: '<rect x="0" y="62" width="160" height="38" fill="#a9785a"/><rect x="0" y="62" width="160" height="6" fill="#5d646b"/><rect x="20" y="76" width="120" height="8" rx="4" fill="#da212c"/><rect x="20" y="88" width="120" height="8" rx="4" fill="#0063a3"/><rect x="104" y="30" width="30" height="32" fill="#b7c7d6"/><rect x="114" y="14" width="8" height="16" fill="#6d8fb0"/>',
+};
+function newsArt(kind) {
+  return `<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="bfsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9ecf8"/><stop offset="1" stop-color="#f4f8fb"/></linearGradient></defs>
+    <rect width="160" height="100" fill="url(#bfsky)"/><rect y="82" width="160" height="18" fill="#cbcdd6"/>${NEWS_ART[kind] || NEWS_ART.scheme}</svg>`;
+}
+function newsPic(n, pic, lead) {
+  const credit = pic ? `Photo: ${esc(pic.artist)}${pic.license ? `, ${esc(pic.license)}` : ''}, via Wikimedia Commons` : '';
+  const inner = pic ? `<img src="${esc(pic.src)}" alt="${esc(pic.title)}" loading="lazy" onerror="this.parentNode.classList.add('art');this.replaceWith(document.createRange().createContextualFragment(this.dataset.art))" data-art="${esc(newsArt(n.pic))}">` : newsArt(n.pic);
+  return `<figure class="bf-pic ${lead ? 'lead' : ''} ${pic ? '' : 'art'}" ${pic ? `title="${credit}"` : ''}>${inner}${pic && lead ? `<figcaption><a href="${esc(pic.page)}" target="_blank" rel="noopener">${credit}</a></figcaption>` : ''}</figure>`;
+}
+
+const BRIEF_STEPS = ['Finding the zoning of the site', 'Reading the building code', 'Checking flood, heritage and seismic maps', 'Searching local news about construction'];
+function lookUpBrief(c) {
+  c.brief = 'busy'; c.briefStep = 0;
+  renderTab();
+  newsPictures(c).then(() => { if (c.brief === true) publishLoc(c); });
+  const next = () => {
+    if (c.brief !== 'busy') return;
+    c.briefStep++;
+    if (c.briefStep >= BRIEF_STEPS.length) { c.brief = true; c.briefTab ||= 'code'; publishLoc(c); status('Codes and news found for this site (sample information).', false, 4000); }
+    if (c === active && c.tab === 'brief') renderTab();
+    if (c.brief === 'busy') setTimeout(next, 550 + Math.random() * 450);
+  };
+  setTimeout(next, 700);
+}
+const BRIEF_KIND = { ok: ['Fine', 'ok'], info: ['Note', 'info'], limit: ['Limit', 'limit'], check: ['Check', 'check'], risk: ['Risk', 'risk'] };
+function renderBriefTab(box) {
+  const c = active;
+  const head = `<h3 class="tab-title">Codes and news<small>Sample information, made up for this demo</small></h3>`;
+  if (!c.brief) {
+    box.innerHTML = head + `<div class="bf-start"><p>Look up the zoning and building-code rules that apply to this site, and the latest news about construction around it.</p>
+      <button id="bfGo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Look up codes and news</button></div>`;
+    $('bfGo').onclick = () => lookUpBrief(c);
+    return;
+  }
+  if (c.brief === 'busy') {
+    box.innerHTML = head + `<ul class="bf-steps">${BRIEF_STEPS.map((s, i) => `<li class="${i < c.briefStep ? 'done' : i === c.briefStep ? 'now' : ''}">${i < c.briefStep ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>' : i === c.briefStep ? '<span class="bf-spin"></span>' : '<i></i>'}${s}…</li>`).join('')}</ul>`;
+    return;
+  }
+  const B = briefOf(c), tab = c.briefTab || 'code';
+  const chip = k => `<span class="bf-chip ${BRIEF_KIND[k][1]}">${BRIEF_KIND[k][0]}</span>`;
+  let body;
+  if (tab === 'code') {
+    body = `<div class="stats"><div>Zone<b>${esc(B.zone.code)}</b></div><div>Max. height<b>${B.maxH} m</b></div><div>Floor area ratio<b>${B.zone.far.toFixed(1)}</b></div></div>
+      <div class="tbl"><table class="bf-rules"><tbody>${B.code.map(([k, v, sub, kind]) => `<tr><th>${esc(k)}</th><td>${esc(v)}${sub ? `<small>${esc(sub)}</small>` : ''}</td><td>${chip(kind)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">Codes: ${esc(B.fw.code)} · ${esc(B.fw.energy)}. Planning: ${esc(B.fw.plan)}, ${esc(B.authority)}.</p>`;
+  } else {
+    if (!Array.isArray(c.newsPics)) newsPictures(c).then(() => { if (c === active && c.tab === 'brief' && (c.briefTab || 'code') === 'news') renderTab(); publishLoc(c); });
+    const a = c.place?.address || {};
+    const pics = pictureNews(B.news, c.newsPics, [a.road, a.suburb, a.neighbourhood, ...(c.ctx?.items || []).map(i => i.name)].filter(Boolean));
+    body = `<ul class="bf-news">${B.news.map((n, i) => `<li class="${i ? '' : 'lead'}">${i ? '' : newsPic(n, pics[i], true)}<div class="bf-nrow"><div class="bf-ntext"><div class="bf-src">${n.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · ${esc(n.src)}</div>
+      <b>${esc(n.h)}</b><p>${esc(n.t)}</p><div class="bf-tags"><span class="bf-chip ${BRIEF_KIND[n.kind][1]}">${esc(n.imp)}</span>${n.d ? `<span class="bf-dist">${n.d}</span>` : ''}</div></div>${i ? newsPic(n, pics[i], false) : ''}</div></li>`).join('')}</ul>`;
+  }
+  box.innerHTML = head + `<div class="bf-bar"><div class="bf-seg" role="group" aria-label="Show"><button data-bf="code" class="${tab === 'code' ? 'on' : ''}">Building code</button><button data-bf="news" class="${tab === 'news' ? 'on' : ''}">News (${B.news.length})</button></div>
+    <button class="text" id="bfAgain" title="Look the site up again">Look up again</button></div>${body}
+    <p class="bf-note">This is made-up sample information to show the workflow. It is not real code advice or real news: check with the local authority.</p>`;
+  for (const b of box.querySelectorAll('[data-bf]')) b.onclick = () => { c.briefTab = b.dataset.bf; renderTab(); };
+  $('bfAgain').onclick = () => lookUpBrief(c);
+}
+
+// Import buildings later for a concept added without them, or after a failed import
+async function reimport() {
+  const c = active;
+  status('Importing buildings…');
+  const ctl = new AbortController();
+  try {
+    const site = await loadSite({ lat: c.lat, lon: c.lon, R: c.R, place: c.place, opts: { ...c.opts, buildings: true } }, ctl.signal, () => {});
+    applySite(c, { lat: c.lat, lon: c.lon, R: c.R, opts: { ...c.opts, buildings: true } }, site);
+  } catch (e) { status(`Could not import the buildings: ${e.message}`, true, 5000); }
+}
+
+// ---------------------------------------------------------------- delete a concept (after a warning)
+let confirmAction = null, confirmReturn = null;
+function askDelete(c) {
+  confirmReturn = document.activeElement;
+  $('cfText').innerHTML = `<b>${esc(c.name)}</b> will be deleted, with its site information and context buildings. This cannot be undone.`;
+  confirmAction = () => deleteConcept(c);
+  $('confirmDlg').hidden = false;
+  $('cfCancel').focus();
+}
+function closeConfirm() {
+  $('confirmDlg').hidden = true; confirmAction = null;
+  if (confirmReturn?.isConnected) confirmReturn.focus();
+  confirmReturn = null;
+}
+$('cfOk').addEventListener('click', () => { const a = confirmAction; closeConfirm(); a?.(); });
+$('cfCancel').addEventListener('click', closeConfirm);
+$('confirmDlg').addEventListener('mousedown', e => { if (e.target === $('confirmDlg')) closeConfirm(); });
+function deleteConcept(c) {
+  const i = concepts.indexOf(c);
+  if (i < 0) return;
+  concepts.splice(i, 1);
+  if (c.hubId) AH.send('deleteLocation', { id: c.hubId });
+  if (c === active) {
+    setHover(null); setSelected(null);
+    scene.remove(c.root);
+    active = null;
+    const next = concepts[Math.min(i, concepts.length - 1)];
+    if (next) showConcept(next);
+    else {
+      showPane(null);
+      if (camera !== perspCam) setProjection(perspCam);
+      $('empty').hidden = false; $('compass').hidden = true; $('attrib').hidden = true; $('toolHint').hidden = true;
+      for (const b of document.querySelectorAll('#rail button')) b.disabled = true;
+      renderConcepts();
+    }
+  } else renderConcepts();
+  disposeRoot(c.root);
+  status(`Deleted ${c.name}.`, false, 3000);
+}
+
+// =====================================================================================================
+// Rail panels
+// =====================================================================================================
+let openPane = null;
+function showPane(id) {
+  openPane = id;
+  for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== id;
+  for (const b of document.querySelectorAll('#rail [data-pane]')) b.classList.toggle('on', b.dataset.pane === id);
+}
+for (const b of document.querySelectorAll('#rail [data-pane]')) b.addEventListener('click', () => showPane(openPane === b.dataset.pane ? null : b.dataset.pane));
+
+const VIEWS = [
+  ['Top', new THREE.Vector3(0, 1, 0.0001), '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 7v6M9.5 9.5 12 7l2.5 2.5"/>'],
+  ['South-east', new THREE.Vector3(1, 0.8, 1), '<path d="M12 2.5 3.5 7v10l8.5 4.5 8.5-4.5V7z"/><path d="M3.5 7l8.5 4.5L20.5 7M12 11.5v10"/>'],
+  ['South-west', new THREE.Vector3(-1, 0.8, 1), '<path d="M12 2.5 3.5 7v10l8.5 4.5 8.5-4.5V7z"/><path d="M3.5 7l8.5 4.5L20.5 7M12 11.5v10"/>'],
+  ['North-east', new THREE.Vector3(1, 0.8, -1), '<path d="M12 2.5 3.5 7v10l8.5 4.5 8.5-4.5V7z"/><path d="M3.5 7l8.5 4.5L20.5 7M12 11.5v10"/>'],
+  ['North-west', new THREE.Vector3(-1, 0.8, -1), '<path d="M12 2.5 3.5 7v10l8.5 4.5 8.5-4.5V7z"/><path d="M3.5 7l8.5 4.5L20.5 7M12 11.5v10"/>'],
+  ['Fit', null, '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'],
+];
+$('views').innerHTML = VIEWS.map(([n, , ic], i) => `<button class="outline" data-v="${i}" title="${n} view"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${ic}</svg>${n}</button>`).join('');
+for (const b of $('views').children) b.addEventListener('click', () => {
+  const [, dir] = VIEWS[+b.dataset.v];
+  fitView(dir || camera.position.clone().sub(controls.target));
+});
+
+// =====================================================================================================
+// Add location, keys
+// =====================================================================================================
+$('addBtn').addEventListener('click', () => openPicker());
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('confirmDlg').hidden) closeConfirm();
+  else if (!$('picker').hidden) closePicker();
+  else if (openPane) showPane(null);
+  else if (active?.sel) setSelected(null);
+});
+
+// Hooks for automated checks
+// ---------------------------------------------------------------- Architectural Hub
+// In the hub every site is a location the other apps can use (Shadows, Daylight, Envelope and Energy). The hub keeps it in
+// the project with its site information and context buildings, so the sites come back, without fetching them again,
+// when the app opens.
+let nameTimer = 0;
+const r2 = v => Math.round(v * 100) / 100;
+const packItems = items => items.map(({ solids, idx, ...it }) => ({ ...it, cx: r2(it.cx), cy: r2(it.cy), dist: r2(it.dist), area: r2(it.area), h: r2(it.h),
+  solids: solids.map(s => ({ h: r2(s.h), minH: r2(s.minH), poly: { outer: s.poly.outer.map(p => [r2(p[0]), r2(p[1])]), holes: s.poly.holes.map(hl => hl.map(p => [r2(p[0]), r2(p[1])])) } })) }));
+function publishLoc(c) {
+  if (!AH.inHub || !c || !concepts.includes(c)) return;
+  c.hubId ||= AH.uid('l-');
+  const a = c.place?.address || {};
+  AH.send('putLocation', { location: {
+    id: c.hubId, name: c.name, lat: c.lat, lon: c.lon, R: c.R, updated: Date.now(),
+    address: c.place?.display_name || '', city: a.city || a.town || a.village || '', country: a.country || '',
+    elevation: c.meta?.elevation ?? null, timezone: c.meta?.timezone || null, buildings: c.ctx.items.length, labels: (c.labels || []).length, thumb: c.thumb || '',
+    data: { opts: c.opts, place: c.place, meta: c.meta, climate: c.climate, error: c.ctx.error, labels: c.labels || [], brief: c.brief === true ? { tab: c.briefTab || 'code', pics: Array.isArray(c.newsPics) ? c.newsPics : null } : null,
+      items: c.ctx.loaded ? packItems(c.ctx.items) : null, excluded: c.ctx.excluded ? packItems([c.ctx.excluded])[0] : null },
+  } });
+}
+if (AH.inHub) {
+  let restored = false;
+  AH.onStore(async store => {
+    if (restored) return;
+    restored = true;
+    const list = store.locations || [];
+    if (concepts.length || !list.length) return;
+    status(`Opening ${list.length} site${list.length === 1 ? '' : 's'} from the project…`);
+    for (const rec of list) {
+      let d;
+      try { d = await AH.ask('getLocation', { id: rec.id }); } catch (e) { continue; }
+      const L = d.location, D = L?.data;
+      if (!D) continue;
+      const tex = D.opts?.map ? await mapTexture(L.lat, L.lon, L.R * 1.35 * 2).catch(() => null) : null;
+      const items = D.items ? D.items.map((it, i) => ({ ...it, idx: i })) : null;
+      const { root, ctx } = siteRoot(L.R, tex, items, D.excluded || null, D.error || null);
+      concepts.push({ id: ++conceptSeq, name: L.name, autoName: L.name, tab: 'site', sort: 'dist', expanded: true, hubId: L.id,
+        lat: L.lat, lon: L.lon, R: L.R, opts: D.opts, place: D.place, meta: D.meta, climate: D.climate, ctx, root, thumb: L.thumb || '', view: null, sel: null, labels: D.labels || [], brief: !!D.brief, briefTab: D.brief?.tab, newsPics: D.brief?.pics || undefined });
+    }
+    if (concepts.length) { showConcept(concepts[concepts.length - 1]); status(`Opened ${concepts.length} site${concepts.length === 1 ? '' : 's'} from the project.`, false, 4000); }
+  });
+}
+// =====================================================================================================
+// Labels: badges and labels on the site, as in Model Labeling. Each sits on a spot of the site (a building or the
+// ground, in site meters) and is drawn over the view with a dot and a short leader. They go with the location to
+// the project, so Space Planner shows them around the design.
+// =====================================================================================================
+const tagCv = document.createElement('canvas');
+tagCv.id = 'tagCv';
+viewer.append(tagCv);
+const tctx = tagCv.getContext('2d');
+let placing = null, selTag = null, tagLayout = [];
+const TAG_TILES = [...AH.ICONS.filter(i => i.id !== 'text').map(i => ({ type: 'badge', icon: i.id, name: i.name })), { type: 'badge', icon: 'text', name: 'Number or letter' },
+  { type: 'label', name: 'Text label' }, { type: 'text', name: 'Free text' }];
+$('tagPal').innerHTML = TAG_TILES.map((t, i) => `<button class="tagtile ${t.type}" data-i="${i}" title="${esc(t.name)}" aria-label="${esc(t.name)}">${t.type === 'badge'
+  ? `<span class="b">${t.icon === 'text' ? '<b>2</b>' : AH.iconSvg(t.icon)}</span>` : t.type === 'label' ? '<span class="l">Text label</span>' : '<span class="f">Aa Free text</span>'}</button>`).join('');
+for (const b of $('tagPal').children) b.addEventListener('click', () => {
+  const t = TAG_TILES[+b.dataset.i];
+  placing = placing && placing === t ? null : t;
+  syncTagPane();
+});
+function syncTagPane() {
+  for (const b of $('tagPal').children) b.classList.toggle('on', placing === TAG_TILES[+b.dataset.i]);
+  renderer.domElement.style.cursor = placing ? 'crosshair' : '';
+  $('tagHint').textContent = placing ? `Click a building or the ground to place: ${placing.name}. Esc to stop.` : 'Pick a badge or a label, then click the site to place it. Click a placed one to select it.';
+  const c = active, list = c?.labels || [];
+  $('tagEdit').hidden = !selTag;
+  if (selTag) {
+    $('tagText').disabled = selTag.type === 'badge' && selTag.icon !== 'text';
+    if (document.activeElement !== $('tagText')) $('tagText').value = selTag.text || '';
+  }
+  $('tagList').innerHTML = list.length ? list.map((t, i) => `<li class="${t === selTag ? 'on' : ''}" data-i="${i}"><span class="ic">${t.type === 'badge' ? (t.icon === 'text' ? `<b>${esc(String(t.text || '').slice(0, 3))}</b>` : AH.iconSvg(t.icon)) : 'T'}</span>
+    <span class="nm">${esc(t.type === 'badge' ? (t.icon === 'text' ? `Badge ${t.text || ''}` : AH.ICON[t.icon]?.name || 'Badge') : t.text || 'Label')}</span><button class="text" data-del="${i}" title="Delete">Delete</button></li>`).join('')
+    : '<li class="none">No labels yet.</li>';
+  for (const li of $('tagList').querySelectorAll('li[data-i]')) li.onclick = e => { if (e.target.dataset.del != null) return; selTag = list[+li.dataset.i]; syncTagPane(); };
+  for (const b of $('tagList').querySelectorAll('[data-del]')) b.onclick = () => removeTag(list[+b.dataset.del]);
+  $('tagClear').disabled = !list.length;
+}
+let tagPubTimer = 0;
+function tagsChanged() { syncTagPane(); clearTimeout(tagPubTimer); const c = active; tagPubTimer = setTimeout(() => publishLoc(c), 900); }
+function removeTag(t) {
+  const c = active;
+  if (!c || !t) return;
+  c.labels = c.labels.filter(x => x !== t);
+  if (selTag === t) selTag = null;
+  tagsChanged();
+}
+$('tagText').addEventListener('input', e => { if (selTag) { selTag.text = e.target.value; tagsChanged(); } });
+$('tagDel').addEventListener('click', () => removeTag(selTag));
+$('tagClear').addEventListener('click', () => { if (active) { active.labels = []; selTag = null; tagsChanged(); } });
+// Named buildings get a text label on their roof, nearest first
+$('tagAuto').addEventListener('click', () => {
+  const c = active;
+  if (!c) return;
+  const have = new Set((c.labels || []).map(t => t.text));
+  const named = c.ctx.items.filter(i => i.name && !have.has(i.name)).sort((a, b) => a.dist - b.dist).slice(0, 12);
+  if (!named.length) { status('No more named buildings to label.', false, 3000); return; }
+  c.labels = [...(c.labels || []), ...named.map(i => ({ id: AH.uid('t'), type: 'label', text: i.name, p: [r2(i.cx), r2(i.h), r2(-i.cy)] }))];
+  layers.labels = $('lyLabels').checked = true;
+  tagsChanged();
+  status(`Labeled ${named.length} named building${named.length === 1 ? '' : 's'}.`, false, 3000);
+});
+
+// A click in the view: place the chosen badge or label, or pick a placed one
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function tagClick(ev) {
+  const c = active;
+  if (!c) return false;
+  const r = renderer.domElement.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  if (placing) {
+    ndc.set(x / r.width * 2 - 1, -y / r.height * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = c.ctx.mesh && c.ctx.mesh.visible ? ray.intersectObject(c.ctx.mesh)[0] : null;
+    const p = hit ? hit.point : ray.ray.intersectPlane(groundPlane, new THREE.Vector3());
+    if (!p) return true;
+    const it = hit ? itemAt(ev) : null;
+    const t = { id: AH.uid('t'), type: placing.type, icon: placing.icon, p: [r2(p.x), r2(p.y), r2(p.z)],
+      text: placing.type === 'badge' ? (placing.icon === 'text' ? String((c.labels || []).filter(q => q.icon === 'text').length + 1) : '') : placing.type === 'label' ? (it ? itemTitle(it) : 'Label') : 'Text' };
+    c.labels = [...(c.labels || []), t];
+    selTag = t;
+    layers.labels = $('lyLabels').checked = true;
+    if (!ev.shiftKey) placing = null;   // Shift keeps the tool for more of the same
+    tagsChanged();
+    if (t.type !== 'badge' || t.icon === 'text') { showPane('paneLabels'); setTimeout(() => { $('tagText').focus(); $('tagText').select(); }, 0); }
+    return true;
+  }
+  if (!layers.labels) return false;
+  for (let i = tagLayout.length - 1; i >= 0; i--) {
+    const L = tagLayout[i];
+    if (Math.abs(x - L.x) <= L.w / 2 + 3 && Math.abs(y - L.y) <= L.h / 2 + 3) { selTag = L.t; showPane('paneLabels'); syncTagPane(); return true; }
+  }
+  if (selTag) { selTag = null; syncTagPane(); }
+  return false;
+}
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && placing) { placing = null; syncTagPane(); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selTag && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); removeTag(selTag); }
+});
+
+const tv = new THREE.Vector3();
+function drawTags() {
+  const dpr = Math.min(window.devicePixelRatio, 2), W = viewer.clientWidth, H = viewer.clientHeight;
+  if (tagCv.width !== Math.round(W * dpr) || tagCv.height !== Math.round(H * dpr)) { tagCv.width = Math.round(W * dpr); tagCv.height = Math.round(H * dpr); }
+  tctx.setTransform(1, 0, 0, 1, 0, 0);
+  tctx.clearRect(0, 0, tagCv.width, tagCv.height);
+  tagLayout = [];
+  const c = active;
+  if (!c || !layers.labels || !c.labels?.length) return;
+  tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const pts = c.labels.map(t => { tv.set(...t.p).project(camera); return { t, x: (tv.x + 1) / 2 * W, y: (1 - tv.y) / 2 * H, z: tv.z }; })
+    .filter(q => q.z > -1 && q.z < 1 && q.x > -50 && q.x < W + 50 && q.y > -50 && q.y < H + 80).sort((a, b) => b.z - a.z);
+  for (const q of pts) {
+    const top = AH.drawTagAt(tctx, q.t, q.x, q.y, 1, q.t === selTag);
+    tctx.font = '600 12.5px "Open Sans", sans-serif';
+    const w = q.t.type === 'badge' ? 28 : tctx.measureText(q.t.text || ' ').width + 20;
+    tagLayout.push({ t: q.t, x: q.x, y: top.y, w, h: top.half * 2 });
+  }
+}
+window.__ahFocus = id => { const c = concepts.find(x => x.hubId === id); if (c) showConcept(c); };
+syncTagPane();
+AH.onFlush(() => { clearTimeout(tagPubTimer); if (active) publishLoc(active); });
+// ---------------------------------------------------------------- export to SketchUp (Architectural Hub)
+// The site as an IFC model: an IfcSite with the context buildings (one IfcBuildingElementProxy each, its footprint
+// extruded between its base and its height, in metres east and north of the pin) and a marker at the pin.
+const IFC_CH = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
+const ifcG = () => IFC_CH[Math.floor(Math.random() * 4)] + Array.from({ length: 21 }, () => IFC_CH[Math.floor(Math.random() * 64)]).join('');
+function siteIfc(c) {
+  const lines = [], ids = [];
+  const fmt = v => v === null || v === undefined ? '$' : v === '*' ? '*' : typeof v === 'number' ? (Number.isInteger(v) ? v + '.' : String(+v.toFixed(6)).replace(/^(-?\d+)$/, '$1.'))
+    : typeof v === 'string' ? "'" + v.replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]/g, ch => `\\X2\\${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}\\X0\\`) + "'"
+    : Array.isArray(v) ? '(' + v.map(fmt).join(',') + ')' : v.ref ? '#' + v.ref : v.e ? '.' + v.e + '.' : v.i !== undefined ? String(v.i) : v.raw;
+  const add = (type, ...a) => { lines.push(`#${lines.length + 1}=${type}(${a.map(fmt).join(',')});`); return { ref: lines.length }; };
+  const E = e => ({ e }), pt = q => add('IFCCARTESIANPOINT', q), Z = add('IFCDIRECTION', [0, 0, 1]);
+  const ax3 = o => add('IFCAXIS2PLACEMENT3D', pt(o), null, null);
+  const ctx = add('IFCGEOMETRICREPRESENTATIONCONTEXT', null, 'Model', { i: 3 }, 1e-5, ax3([0, 0, 0]), null);
+  const body = add('IFCGEOMETRICREPRESENTATIONSUBCONTEXT', 'Body', 'Model', '*', '*', '*', '*', ctx, null, E('MODEL_VIEW'), null);
+  const units = add('IFCUNITASSIGNMENT', [['LENGTHUNIT', 'METRE'], ['AREAUNIT', 'SQUARE_METRE'], ['VOLUMEUNIT', 'CUBIC_METRE'], ['PLANEANGLEUNIT', 'RADIAN']].map(([u, n]) => add('IFCSIUNIT', '*', E(u), null, E(n))));
+  const project = add('IFCPROJECT', ifcG(), null, c.name, null, null, null, null, [ctx], units);
+  const dms = v => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), s = Math.floor(((a - d) * 60 - m) * 60); const sg = v < 0 ? -1 : 1; return [sg * d, sg * m, sg * s]; };
+  const spl = add('IFCLOCALPLACEMENT', null, ax3([0, 0, 0]));
+  const site = add('IFCSITE', ifcG(), null, c.name, c.place?.display_name || null, null, spl, null, null, E('ELEMENT'), dms(c.lat), dms(c.lon), c.meta?.elevation ?? null, null, null);
+  add('IFCRELAGGREGATES', ifcG(), null, null, null, project, [site]);
+  const style = add('IFCSURFACESTYLE', 'Context building', E('BOTH'), [add('IFCSURFACESTYLERENDERING', add('IFCCOLOURRGB', null, 0.86, 0.86, 0.89), 0, null, null, null, null, null, null, E('FLAT'))]);
+  const poly = r => add('IFCPOLYLINE', [...r, r[0]].map(([x, y]) => pt([x, y])));
+  const contained = [], info = [];
+  for (const it of c.ctx.items) {
+    const items = [];
+    for (const so of it.solids) {
+      const prof = so.poly.holes.length ? add('IFCARBITRARYPROFILEDEFWITHVOIDS', E('AREA'), null, poly(so.poly.outer), so.poly.holes.map(poly)) : add('IFCARBITRARYCLOSEDPROFILEDEF', E('AREA'), null, poly(so.poly.outer));
+      const solid = add('IFCEXTRUDEDAREASOLID', prof, ax3([0, 0, so.minH]), Z, Math.max(0.5, so.h - so.minH));
+      add('IFCSTYLEDITEM', solid, [style], null);
+      items.push(solid);
+    }
+    if (!items.length) continue;
+    const shape = add('IFCPRODUCTDEFINITIONSHAPE', null, null, [add('IFCSHAPEREPRESENTATION', body, 'Body', 'SweptSolid', items)]);
+    const el = add('IFCBUILDINGELEMENTPROXY', ifcG(), null, it.name || it.addr || it.type, it.type, null, add('IFCLOCALPLACEMENT', spl, ax3([0, 0, 0])), shape, null, E('NOTDEFINED'));
+    contained.push(el);
+    info.push({ id: el.ref, psets: { AH_ContextBuilding: { Name: it.name || '', Address: it.addr || '', Type: it.type, 'Height m': Math.round(it.h * 10) / 10, Levels: it.levels ?? '',
+      'Height from': it.src === 'tag' ? 'Height in OpenStreetMap' : it.src === 'levels' ? 'Number of levels' : 'Typical height for the type (estimated)', 'Footprint m2': Math.round(it.area),
+      'Distance from the site m': Math.round(it.dist), 'At the site': !!it.site, 'OpenStreetMap id': it.osm, Source: '© OpenStreetMap contributors' } } });
+  }
+  // the pin, so the site's point shows in the model
+  const pinShape = add('IFCPRODUCTDEFINITIONSHAPE', null, null, [add('IFCSHAPEREPRESENTATION', body, 'Body', 'SweptSolid',
+    [add('IFCEXTRUDEDAREASOLID', add('IFCCIRCLEPROFILEDEF', E('AREA'), null, add('IFCAXIS2PLACEMENT2D', pt([0, 0]), null), 0.4), ax3([0, 0, 0]), Z, 6)])]);
+  const pin = add('IFCBUILDINGELEMENTPROXY', ifcG(), null, 'Site pin', 'Site', null, add('IFCLOCALPLACEMENT', spl, ax3([0, 0, 0])), pinShape, null, E('NOTDEFINED'));
+  contained.push(pin);
+  add('IFCRELCONTAINEDINSPATIALSTRUCTURE', ifcG(), null, null, null, contained, site);
+  const file = c.name.replace(/[\\/:*?"<>|]+/g, '_') + '.ifc';
+  const text = ['ISO-10303-21;', 'HEADER;', "FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1');", `FILE_NAME(${fmt(file)},'${new Date().toISOString().slice(0, 19)}',(''),(''),'Site Context','Site Context','');`,
+    "FILE_SCHEMA(('IFC4'));", 'ENDSEC;', 'DATA;', ...lines, 'ENDSEC;', 'END-ISO-10303-21;'].join('\n') + '\n';
+  return { text, info, site: site.ref };
+}
+AH.onExport(async () => {
+  const c = active;
+  if (!c) return null;
+  const { text, info } = siteIfc(c), a = c.place?.address || {}, k = c.climate;
+  const building = { AH_Site: { Name: c.name, Address: c.place?.display_name || '', City: a.city || a.town || a.village || '', Country: a.country || '', Latitude: c.lat, Longitude: c.lon,
+      'Elevation m': c.meta?.elevation ?? '', 'Time zone': c.meta?.timezone || '', 'Import radius m': c.R, 'Context buildings': c.ctx.items.length,
+      Labels: (c.labels || []).map(t => t.type === 'badge' ? (t.icon === 'text' ? `Badge ${t.text}` : AH.ICON[t.icon]?.name || 'Badge') : t.text).join('; ') },
+    ...(k ? { AH_Climate: { Year: k.year, 'Mean temperature C': Math.round(k.mean * 10) / 10, 'Heating degree days': Math.round(k.hdd), 'Cooling degree days': Math.round(k.cdd),
+      'Precipitation mm': Math.round(k.prec), 'Sunshine h': Math.round(k.sunH), 'Global horizontal radiation kWh/m2': Math.round(k.rad), 'Source': 'Open-Meteo (ERA5)' } } : {}),
+    ...(c.brief === true ? (() => { const B = briefOf(c); return { AH_Zoning: { ...Object.fromEntries(B.code.map(([kk, v, sub]) => [kk, sub ? `${v} (${sub})` : v])), 'Building code': B.fw.code, Energy: B.fw.energy,
+      Planning: `${B.fw.plan}, ${B.authority}`, Note: 'Sample information made up for the demo, not real code advice' } }; })() : {}) };
+  return { app: 'site', name: c.name, ifc: text, elements: info, building, detail: 'height, levels and source of each context building',
+    location: { name: c.name, lat: c.lat, lon: c.lon, north: 0, city: a.city || a.town || a.village || '', country: a.country || '' },
+    summary: [['Buildings', c.ctx.items.length], ['Labels', (c.labels || []).length], ['Radius', `${c.R} m`]] };
+});
+
+window.__al = { publishLoc, siteIfc, tagClick, get placing() { return placing; },  get active() { return active; }, concepts, openPicker, setPick: (a, b) => setPick(a, b, { zoom: 17 }), loadSite, applySite, showConcept, fitView, setProjection, snapThumb, layers, get camera() { return camera; } };
+</script>
+</body>
+</html>

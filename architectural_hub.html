@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architectural Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* Trimble Modus palette, as in the apps the hub hosts */
+:root{
+  --blue-dark:#0e416c; --trimble-blue:#0063a3; --blue-hover:#004f83; --blue-light:#217cbb; --blue-pale:#dcedf9;
+  --gray:#252a2e; --gray-9:#353a40; --gray-6:#6a6e79; --gray-3:#a3a6b1; --gray-2:#b7b9c3; --gray-1:#cbcdd6; --gray-0:#e0e1e9;
+  --gray-light:#f1f1f6; --white:#fff; --red:#da212c; --red-dark:#ab1f26;
+  --font:"Open Sans", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  --shadow:0 0 4px rgba(37,42,46,.3);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{font-family:var(--font);color:var(--gray);background:var(--gray-light);font-size:14px;line-height:1.5;display:grid;grid-template-rows:44px minmax(0,1fr);height:100vh;overflow:hidden}
+button{font:inherit;font-weight:600;font-size:14px;border-radius:2px;border:1px solid var(--trimble-blue);background:var(--trimble-blue);color:var(--white);height:32px;padding:0 16px;cursor:pointer}
+button:hover{background:var(--blue-hover);border-color:var(--blue-hover)}
+button.outline{background:var(--white);color:var(--trimble-blue)}
+button.outline:hover{background:var(--blue-pale)}
+button.text{background:none;border:none;color:var(--trimble-blue);height:auto;padding:0;font-weight:600;font-size:inherit}
+button.text:hover{background:none;text-decoration:underline}
+button.danger{background:var(--red);border-color:var(--red)}
+button.danger:hover{background:var(--red-dark);border-color:var(--red-dark)}
+:focus-visible{outline:2px solid var(--trimble-blue);outline-offset:2px}
+
+/* ---------- host bar: the hub's own chrome, dark so it reads apart from the apps' white headers */
+#bar{display:flex;align-items:stretch;gap:0;background:var(--blue-dark);color:var(--white);padding:0 8px 0 0;position:relative;z-index:5;min-width:0}
+#home{display:flex;align-items:center;gap:10px;height:100%;padding:0 14px;background:none;border:none;border-radius:0;color:var(--white);font-size:15px;font-weight:600;flex:none}
+#home:hover{background:rgba(255,255,255,.08)}
+#home.on{background:rgba(255,255,255,.12);box-shadow:inset 0 -3px 0 var(--white)}
+#home .mark{width:24px;height:24px;border-radius:4px;background:var(--trimble-blue);display:grid;place-items:center;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+#openTabs{display:flex;align-items:stretch;min-width:0;overflow-x:auto;scrollbar-width:none;margin-left:6px}
+#openTabs::-webkit-scrollbar{display:none}
+.otab{display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;max-width:240px;min-width:0;color:rgba(255,255,255,.8);cursor:pointer;border-left:1px solid rgba(255,255,255,.12);font-size:13px;font-weight:600;user-select:none}
+.otab:last-child{border-right:1px solid rgba(255,255,255,.12)}
+.otab:hover{background:rgba(255,255,255,.08);color:var(--white)}
+.otab.on{background:var(--white);color:var(--blue-dark);border-color:transparent}
+.otab .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.otab .ic{flex:none;display:grid;place-items:center}
+.otab .x{width:24px;height:24px;padding:0;display:grid;place-items:center;background:none;border:none;color:inherit;opacity:.7;flex:none;border-radius:2px}
+.otab .x:hover{opacity:1;background:rgba(127,127,127,.2)}
+#bar .sp{flex:1}
+#crumb{display:flex;align-items:center;font-size:12px;color:rgba(255,255,255,.7);padding:0 8px;white-space:nowrap}
+
+/* ---------- home: what do you want to do? */
+#main{position:relative;min-height:0}
+#homeView{height:100%;overflow-y:auto;padding:24px 28px 40px}
+.head{display:flex;align-items:flex-end;gap:32px;flex-wrap:wrap}
+.head h1{font-size:26px;font-weight:400;margin:0 0 10px;color:var(--gray)}
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--gray-1)}
+.tabs button{background:none;border:none;border-radius:0;color:var(--gray-6);font-weight:400;font-size:15px;height:44px;padding:0 28px;position:relative;display:flex;align-items:center;gap:8px}
+.tabs button:hover{background:rgba(0,99,163,.06);color:var(--gray)}
+.tabs button.on{color:var(--gray);font-weight:700}
+.tabs button.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:var(--trimble-blue)}
+.tabs .n{font-size:11px;font-weight:600;color:var(--gray-6);background:var(--gray-0);border-radius:8px;padding:0 6px;line-height:16px}
+.tabs button.on .n{background:var(--blue-pale);color:var(--blue-dark)}
+.lead{margin:18px 0 18px;color:var(--gray-9);font-size:14px;max-width:80ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,365px));gap:14px}
+.card{background:var(--white);border:1px solid transparent;border-radius:2px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;text-align:left;padding:0;height:auto;color:var(--gray);font-weight:400;box-shadow:0 1px 2px rgba(37,42,46,.08);transition:box-shadow .15s,border-color .15s,transform .15s}
+.card:hover{background:var(--white);border-color:var(--blue-light);box-shadow:0 4px 16px rgba(14,65,108,.18);transform:translateY(-2px)}
+.card:focus-visible{outline:2px solid var(--trimble-blue);outline-offset:2px}
+.card .img{aspect-ratio:2/1;background:var(--gray-0) center/cover no-repeat;border-bottom:1px solid var(--gray-0);position:relative}
+.card .img .open{position:absolute;right:12px;bottom:12px;background:var(--trimble-blue);color:var(--white);font-size:13px;font-weight:600;border-radius:2px;padding:4px 12px;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s;display:flex;align-items:center;gap:6px}
+.card:hover .img .open,.card:focus-visible .img .open{opacity:1;transform:none}
+.card .img .run{position:absolute;left:12px;top:12px;background:rgba(255,255,255,.92);color:var(--blue-dark);font-size:11px;font-weight:600;border-radius:10px;padding:1px 9px;box-shadow:var(--shadow)}
+.card .body{padding:10px 10px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
+.card h2{font-size:16px;font-weight:600;margin:0;display:flex;align-items:center;gap:8px}
+.card h2 .ic{width:24px;height:24px;border-radius:4px;background:var(--trimble-blue);display:grid;place-items:center;flex:none}
+.card p{margin:0;color:var(--gray-6);font-size:12px}
+.card .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.card .tags span{font-size:11px;font-weight:600;color:var(--gray-6);border:1px solid var(--gray-1);border-radius:10px;padding:0 8px}
+.flow{display:flex;align-items:center;gap:10px;margin:28px 0 0;color:var(--gray-6);font-size:12px;flex-wrap:wrap}
+.flow b{font-weight:600;color:var(--gray-9)}
+.flow i{width:16px;height:1px;background:var(--gray-2);display:inline-block}
+
+/* ---------- app window: the apps run in frames that stay alive while you switch */
+#appView{position:absolute;inset:0;background:var(--white)}
+#appView iframe{position:absolute;inset:0;width:100%;height:100%;border:none;background:var(--white)}
+#loading{position:absolute;inset:0;display:grid;place-items:center;background:var(--white);z-index:2;pointer-events:none;transition:opacity .25s}
+#loading.done{opacity:0}
+#loading .in{display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--gray-6);font-size:13px}
+.spin{width:28px;height:28px;border:3px solid var(--gray-0);border-top-color:var(--trimble-blue);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- splash */
+#splash{position:fixed;inset:0;z-index:50;background:#0b1622 url("architectural_hub/splash_image.png") center/cover no-repeat;display:flex;align-items:flex-end;cursor:pointer;transition:opacity .6s ease,visibility .6s}
+#splash::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(9,30,52,.92) 0%,rgba(9,30,52,.72) 34%,rgba(9,30,52,.12) 64%,rgba(9,30,52,0) 100%),linear-gradient(0deg,rgba(9,30,52,.55) 0%,rgba(9,30,52,0) 40%)}
+#splash.out{opacity:0;visibility:hidden}
+#splash .in{position:relative;padding:0 64px 72px;max-width:640px;color:var(--white);animation:rise .9s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+#splash .logo{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+#splash .logo .mark{width:48px;height:48px;border-radius:8px;background:var(--trimble-blue);display:grid;place-items:center;box-shadow:0 0 0 1px rgba(255,255,255,.3)}
+#splash .logo span{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.75)}
+#splash h1{font-size:52px;font-weight:300;line-height:1.08;margin:0 0 14px;letter-spacing:-.01em}
+#splash h1 b{font-weight:700}
+#splash p{font-size:17px;margin:0 0 28px;color:rgba(255,255,255,.85);max-width:46ch}
+#splash .steps{display:flex;gap:10px;margin:0 0 30px;flex-wrap:wrap}
+#splash .steps span{font-size:13px;font-weight:600;border:1px solid rgba(255,255,255,.4);border-radius:14px;padding:3px 14px;background:rgba(255,255,255,.06)}
+#splash .load{width:280px;height:3px;background:rgba(255,255,255,.2);border-radius:2px;overflow:hidden}
+#splash .load i{display:block;height:100%;width:0;background:var(--white);animation:load 5.3s ease forwards}
+@keyframes load{to{width:100%}}
+#splash .skip{margin-top:10px;font-size:12px;color:rgba(255,255,255,.6)}
+#splash .credit{position:absolute;right:20px;bottom:14px;font-size:11px;color:rgba(255,255,255,.55)}
+
+/* ---------- confirm */
+#confirmDlg{position:fixed;inset:0;background:rgba(37,42,46,.4);display:grid;place-items:center;z-index:30;padding:16px}
+.dlg{background:var(--white);width:min(440px,100%);box-shadow:0 8px 32px rgba(0,0,0,.25);border-radius:4px}
+.dlg header{padding:16px 20px 12px;border-bottom:1px solid var(--gray-0)}
+.dlg h2{font-size:18px;font-weight:600;margin:0}
+.dlg .msg{padding:16px 20px;margin:0;color:var(--gray-9)}
+.dlg footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--gray-0)}
+
+/* ---------- save state and the project */
+.chip{display:flex;align-items:center;gap:6px;align-self:center;height:28px;padding:0 10px;margin:0 6px;border-radius:14px;border:1px solid rgba(255,255,255,.35);background:none;color:rgba(255,255,255,.9);font-size:12px;font-weight:600;white-space:nowrap}
+.chip:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.6)}
+.chip.ok{border-color:rgba(143,208,165,.7)}
+.chip.ok svg{color:#8fd0a5}
+.chip.warn{background:#fbad26;border-color:#fbad26;color:#252a2e}
+.chip.warn:hover{background:#ffc04d}
+.chip.busy svg{animation:spin 1s linear infinite}
+.proj{margin-top:32px;border-top:1px solid var(--gray-1);padding-top:18px;max-width:1420px}
+.proj h2{font-size:17px;font-weight:600;margin:0 0 12px}
+.pcols{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px 24px}
+.pitem .ptx small.sum{color:var(--gray-9)}
+.proj h3{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--gray-9);margin:0 0 8px}
+.proj h3 span{font-size:11px;color:var(--gray-6);background:var(--gray-0);border-radius:8px;padding:0 6px}
+.plist{display:flex;flex-direction:column;gap:6px}
+.pitem{display:flex;align-items:center;gap:10px;height:auto;padding:6px;background:var(--white);border:1px solid var(--gray-0);color:var(--gray);font-weight:400;text-align:left;border-radius:2px}
+.pitem:hover{background:var(--white);border-color:var(--blue-light)}
+.pim{width:64px;height:48px;flex:none;border-radius:2px;background:var(--gray-light) center/cover no-repeat;border:1px solid var(--gray-0)}
+.ptx{min-width:0}
+.ptx b{display:block;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ptx small{display:block;color:var(--gray-6);font-size:12px}
+.pnone{color:var(--gray-6);font-size:13px;margin:0;padding:12px;border:1px dashed var(--gray-1);border-radius:2px}
+/* ---------- SketchUp: export */
+.chip.su{background:var(--white);border-color:var(--white);color:var(--blue-dark);height:30px;padding:0 14px;font-size:13px}
+.chip.su:hover{background:var(--blue-pale);border-color:var(--blue-pale)}
+.chip.su svg{color:var(--trimble-blue)}
+#exDlg{position:fixed;inset:0;background:rgba(37,42,46,.4);display:grid;place-items:center;z-index:40;padding:16px}
+#exDlg .dlg{width:min(560px,100%)}
+#exBody{padding:16px 20px;max-height:calc(100vh - 200px);overflow:auto}
+.ex-what{display:flex;align-items:center;gap:12px}
+.ex-what b{display:block;font-size:16px}
+.ex-what small{color:var(--gray-6);font-size:12px}
+.ex-ic{width:36px;height:36px;border-radius:6px;background:var(--trimble-blue);display:grid;place-items:center;flex:none}
+.ex-sum{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;font-weight:600;font-size:14px}
+.ex-sum small{display:block;font-weight:400;font-size:11px;color:var(--gray-6)}
+.ex-info{font-size:13px;color:var(--gray-9);margin:12px 0 4px}
+#exBody h3{font-size:13px;font-weight:600;margin:14px 0 6px}
+.ex-opt{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--gray-0);border-radius:2px;margin:0 0 6px;cursor:pointer}
+.ex-opt:has(input:checked){border-color:var(--trimble-blue);background:#f6fafd}
+.ex-opt input[type=radio]{margin-top:3px;accent-color:var(--trimble-blue)}
+.ex-opt b{display:block;font-size:14px}
+.ex-opt small{display:block;color:var(--gray-6);font-size:12px}
+.ex-opt input[type=text]{margin-top:6px;width:100%;font:inherit;font-size:13px;height:30px;border:1px solid var(--gray-2);border-radius:2px;padding:0 8px}
+.ex-opt input[type=text]:disabled{background:var(--gray-light);color:var(--gray-3)}
+.ex-chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:10px 0 0;cursor:pointer}
+.ex-chk input{accent-color:var(--trimble-blue);margin-top:3px}
+.ex-wait{display:flex;align-items:center;gap:8px;color:var(--gray-6);font-size:13px;margin:12px 0 0}
+.ex-wait .spin{width:16px;height:16px;border-width:2px}
+.ex-msg{font-size:14px;color:var(--gray-9);margin:0}
+#hubToast{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:45;background:var(--blue-pale);color:var(--blue-dark);border-left:4px solid var(--trimble-blue);padding:10px 16px;border-radius:2px;font-weight:600;font-size:13px;box-shadow:var(--shadow);max-width:min(720px,90vw)}
+#hubToast.err{background:#fbd4d7;color:var(--red-dark);border-left-color:var(--red)}
+@media (max-width:640px){#homeView{padding:16px}.head h1{font-size:22px}.tabs button{padding:0 16px}#splash .in{padding:0 20px 48px}#splash h1{font-size:36px}#crumb{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}#splash .load i{width:100%}}
+</style>
+</head>
+<body>
+<div id="splash" role="dialog" aria-label="Architectural Hub" tabindex="-1">
+  <div class="in">
+    <div class="logo"><div class="mark"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/><path d="M9 11h6"/></svg></div></div>
+    <h1>Architectural <b>Hub</b></h1>
+    <p>Site, design and analysis tools for architects, in one place. Start from the site, plan the spaces, then test energy and daylight.</p>
+    <div class="steps"><span>Site</span><span>Design</span></div>
+    <div class="load"><i></i></div>
+    <div class="skip">Click anywhere to start</div>
+  </div>
+</div>
+
+<header id="bar">
+  <button id="home" class="on" title="All apps"><span class="mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/></svg></span>Architectural Hub</button>
+  <div id="openTabs" role="tablist" aria-label="Open apps"></div>
+  <span class="sp"></span>
+  <span id="crumb"></span>
+  <button id="saveChip" class="chip"></button>
+</header>
+
+<main id="main">
+  <section id="homeView" aria-label="Apps">
+    <div class="head">
+      <h1>What do you want to do?</h1>
+      <div class="tabs" role="tablist" aria-label="Stage" id="stageTabs"></div>
+    </div>
+    <p class="lead" id="lead"></p>
+    <div class="grid" id="cards"></div>
+    <div class="flow" aria-hidden="true"><b>Site</b><i></i><b>Design</b><span>· Apps you open keep running in the bar above, so you can switch between them without losing your work.</span></div>
+    <section class="proj" id="proj" aria-label="Project data"></section>
+  </section>
+  <section id="appView" hidden>
+    <div id="loading"><div class="in"><div class="spin"></div><span id="loadingTxt">Opening…</span></div></div>
+  </section>
+</main>
+
+<div id="exDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="exTitle">
+    <header><h2 id="exTitle">Export to SketchUp</h2></header>
+    <div id="exBody"></div>
+    <footer><button id="exOk" disabled>Export</button><button class="outline" id="exCancel">Cancel</button></footer>
+  </div>
+</div>
+<div id="hubToast" role="status" aria-live="polite" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Same icons as the apps' own headers
+const ICON = {
+  site: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  plan: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M11 3v7H3M11 15v6M11 15h4M21 10h-5"/>',
+  cube: '<path d="M12 3 3 7.5v9L12 21l9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
+  energy: '<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M13 9.5 10 14h4l-3 4.5"/>',
+  cost: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
+  ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  shadows: '<circle cx="6" cy="6" r="3"/><path d="M12 9h6v8h-6z"/><path d="M12 17l-7 4h13l0-4"/>',
+  daylight: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
+};
+const svg = (p, s = 16, c = 'currentColor') => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+
+const STAGES = {
+  site: { label: 'Site', lead: 'Start from the place. Find the site on the map, bring in the buildings around it, and learn its climate and sun.' },
+  design: { label: 'Design', lead: 'Shape the building. Model the massing of the building in 3D, floor by floor.' },
+  analyze: { label: 'Analyze', lead: 'Test the design. Compare envelope constructions for energy, check daylight in every space for LEED and BREEAM, estimate what it will cost, and see the shadows it casts.' },
+};
+const HIDDEN_APPS = ['plan', 'ai'];   // temporarily hidden
+const HIDDEN_STAGES = ['analyze'];    // temporarily hidden
+const APPS = [
+  { id: 'site', stage: 'site', file: 'add_location.html', name: 'Site Context', icon: ICON.site, img: 'site_context.jpg',
+    desc: 'Choose an exact location on OpenStreetMap and import the context buildings around it, with the address, elevation, climate and sun times of the site.',
+    tags: ['OpenStreetMap', 'Context buildings', 'Climate', 'Sun', 'Shared locations'] },
+  { id: 'plan', stage: 'design', file: 'space_planner_v2.html', name: 'Space Planner', icon: ICON.plan, img: 'space_planner.jpg',
+    desc: 'Turn a room program into a plan. Place, resize and snap spaces on each floor, and compare planned and actual areas across concepts.',
+    tags: ['Room program', 'Floors', 'Areas', 'Shared models'] },
+  { id: '3d', stage: 'design', file: '3d_planner.html', name: '3D Planner', icon: ICON.cube, img: '3d_planner.jpg',
+    desc: 'Model the massing of a building in 3D. Draw spaces as solids, push and pull their faces, stack them, and let spaces cut into each other. Floor areas are listed from the floors found.',
+    tags: ['3D massing', 'Push / Pull', 'Floor areas', 'Shared models'] },
+  { id: 'ai', stage: 'design', file: 'ai_builder.html', name: 'AI Builder', icon: ICON.ai, img: 'ai_builder.jpg',
+    desc: 'Describe a building in your own words, or start from a retail, high-rise residential or office example, and get its massing, facade and floor layouts.',
+    tags: ['Brief to building', 'Massing', 'Floor layouts', 'Shared models'] },
+  { id: 'energy', stage: 'analyze', file: 'envelope_energy.html', name: 'Envelope and Energy', icon: ICON.energy, img: 'envelope_energy.jpg',
+    desc: 'Assign wall, roof, window, space and HVAC types to an IFC model by color, and compare envelope concepts side by side.',
+    tags: ['IFC', 'Constructions', 'U-factors', 'HVAC'] },
+  { id: 'daylight', stage: 'analyze', file: 'daylight_compliance.html', name: 'Daylight Compliance', icon: ICON.daylight, img: 'daylight_compliance.jpg',
+    desc: 'Check the daylight in every space against LEED (sDA, ASE) and BREEAM (daylight factor), with heatmaps from dark blue to yellow.',
+    tags: ['IFC', 'LEED', 'BREEAM', 'Heatmaps'] },
+  { id: 'cost', stage: 'analyze', file: 'cost_estimate.html', name: 'Cost Estimate', icon: ICON.cost, img: 'cost_estimate.jpg',
+    desc: 'Measure an IFC model and price it with the constructions you choose. A UniFormat estimate with a cost breakdown of every layer, markups and CSV export.',
+    tags: ['IFC', 'Quantities', 'UniFormat', 'CSV'] },
+  { id: 'shadows', stage: 'analyze', file: 'shadows.html', name: 'Shadows', icon: ICON.shadows, img: 'shadows.jpg',
+    desc: 'See the shadows a design casts at its location: at one date and time, many times overlaid, or as a grid of key dates and hours.',
+    tags: ['Space Planner models', 'Location', 'Sun path'] },
+];
+for (const k of HIDDEN_STAGES) delete STAGES[k];
+for (let i = APPS.length - 1; i >= 0; i--) if (HIDDEN_APPS.includes(APPS[i].id) || HIDDEN_STAGES.includes(APPS[i].stage)) APPS.splice(i, 1);
+const byId = id => APPS.find(a => a.id === id);
+const appOr = id => byId(id) || { id, name: id, icon: '', stage: 'design' };
+
+// ---------------------------------------------------------------- state, kept in the address (#analyze, #app=daylight)
+let stage = 'site', current = null;   // current: the app in front, or null for the home view
+const open = new Map();               // app id → iframe, in the order they were opened
+
+function renderStages() {
+  $('stageTabs').innerHTML = Object.entries(STAGES).map(([k, s]) => {
+    return `<button role="tab" data-stage="${k}" class="${k === stage ? 'on' : ''}" aria-selected="${k === stage}">${s.label}</button>`;
+  }).join('');
+  for (const b of $('stageTabs').children) b.onclick = () => go({ stage: b.dataset.stage });
+  $('lead').textContent = STAGES[stage].lead;
+  $('cards').innerHTML = APPS.filter(a => a.stage === stage).map(a => `
+    <button class="card" data-app="${a.id}" aria-label="Open ${esc(a.name)}">
+      <div class="img" style="background-image:url('architectural_hub/cards/${a.img}')">
+        ${open.has(a.id) ? '<span class="run">Open</span>' : ''}
+        <span class="open">${open.has(a.id) ? 'Switch to' : 'Open'} ${svg('<path d="M5 12h14M13 6l6 6-6 6"/>', 14)}</span>
+      </div>
+      <div class="body">
+        <h2><span class="ic">${svg(a.icon, 16, '#fff')}</span>${esc(a.name)}</h2>
+        <p>${esc(a.desc)}</p>
+        <div class="tags">${a.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>
+      </div>
+    </button>`).join('');
+  for (const c of $('cards').children) c.onclick = () => go({ app: c.dataset.app });
+}
+
+function renderBar() {
+  $('home').classList.toggle('on', !current);
+  $('openTabs').innerHTML = [...open.keys()].map(id => { const a = byId(id); return `
+    <div class="otab ${id === current ? 'on' : ''}" role="tab" tabindex="0" aria-selected="${id === current}" data-app="${id}" title="${esc(a.name)}">
+      <span class="ic">${svg(a.icon, 14)}</span><span class="nm">${esc(a.name)}</span>
+      <button class="x" data-close="${id}" title="Close ${esc(a.name)}" aria-label="Close ${esc(a.name)}">${svg('<path d="M6 6l12 12M18 6 6 18"/>', 14)}</button>
+    </div>`; }).join('');
+  for (const t of $('openTabs').children) {
+    t.onclick = e => { if (!e.target.closest('[data-close]')) go({ app: t.dataset.app }); };
+    t.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go({ app: t.dataset.app }); } };
+  }
+  for (const x of $('openTabs').querySelectorAll('[data-close]')) x.onclick = e => { e.stopPropagation(); askClose(x.dataset.close); };
+  const a = current && byId(current);
+  $('crumb').textContent = a ? `${STAGES[a.stage].label} › ${a.name}` : '';
+  document.title = a ? `${a.name} · Architectural Hub` : 'Architectural Hub';
+}
+
+function go({ stage: st, app } = {}, push = true) {
+  if (app && byId(app)) { current = app; stage = byId(app).stage; showApp(app); }
+  else { current = null; if (st && STAGES[st]) stage = st; showHome(); }
+  renderStages(); renderBar(); if (typeof renderProject === 'function' && !current) renderProject();
+  const h = current ? `#app=${current}` : `#${stage}`;
+  if (push && location.hash !== h) history.pushState(null, '', h);
+}
+function showHome() {
+  $('appView').hidden = true;
+  $('homeView').hidden = false;
+}
+function showApp(id) {
+  const a = byId(id);
+  $('homeView').hidden = true;
+  $('appView').hidden = false;
+  let f = open.get(id);
+  if (!f) {
+    f = document.createElement('iframe');
+    f.title = a.name;
+    f.allow = 'geolocation; fullscreen; clipboard-read; clipboard-write';
+    f.src = a.file;
+    $('loadingTxt').textContent = `Opening ${a.name}…`;
+    $('loading').classList.remove('done');
+    f.addEventListener('load', () => { if (current === id) $('loading').classList.add('done'); f.dataset.ready = '1'; }, { once: true });
+    $('appView').append(f);
+    open.set(id, f);
+  } else $('loading').classList.toggle('done', !!f.dataset.ready);
+  for (const [k, fr] of open) fr.hidden = k !== id;
+  setTimeout(() => f.focus(), 50);
+}
+
+// Closing an app: it first sends the hub its latest work (which the project keeps), then its frame goes
+function askClose(id) { flushApp(id).then(() => closeApp(id)); }
+function flushApp(id) {
+  const f = open.get(id);
+  return new Promise(res => {
+    if (!f?.contentWindow) return res();
+    const t = setTimeout(done, 2500);
+    function done() { clearTimeout(t); removeEventListener('message', on); res(); }
+    function on(e) { if (e.source === f.contentWindow && e.data?.ah === 1 && e.data.type === 'flushed') setTimeout(done, 200); }
+    addEventListener('message', on);
+    try { f.contentWindow.postMessage({ ah: 1, type: 'flush' }, '*'); } catch (err) { done(); }
+  });
+}
+function closeApp(id) {
+  const f = open.get(id);
+  if (!f) return;
+  const keys = [...open.keys()], i = keys.indexOf(id);
+  f.remove(); open.delete(id);
+  if (current === id) {
+    const next = keys[i + 1] || keys[i - 1];
+    if (next && next !== id) go({ app: next }); else go({ stage: byId(id).stage });
+  } else { renderBar(); renderStages(); }
+}
+
+$('home').onclick = () => go({ stage });
+function fromHash() {
+  const h = location.hash.slice(1);
+  if (h.startsWith('app=')) go({ app: h.slice(4) }, false);
+  else go({ stage: STAGES[h] ? h : stage }, false);
+}
+window.addEventListener('popstate', fromHash);
+
+// ---------------------------------------------------------------- splash: on the first visit of a session, ~2.8 s or until clicked
+function hideSplash() {
+  const s = $('splash');
+  if (s.classList.contains('out')) return;
+  s.classList.add('out');
+  setTimeout(() => s.remove(), 700);
+  try { sessionStorage.setItem('ahSplash', '1'); } catch {}
+}
+(function splash() {
+  let seen = false;
+  try { seen = sessionStorage.getItem('ahSplash') === '1'; } catch {}
+  if (seen || /[?&]nosplash/.test(location.search)) { $('splash').remove(); return; }
+  $('splash').addEventListener('click', hideSplash);
+  window.addEventListener('keydown', function k(e) { if ($('splash')) { hideSplash(); window.removeEventListener('keydown', k); } });
+  setTimeout(hideSplash, 5600);
+  // warm the card images while the splash is up
+  for (const a of APPS) { const i = new Image(); i.src = `architectural_hub/cards/${a.img}`; }
+})();
+
+
+// =====================================================================================================
+// Project store: the models made in Space Planner and the locations made in Site Context, shared with every
+// app through messages. It is saved on every change, in this browser (IndexedDB) and, once the project folder
+// is connected, as files in architectural_hub/data: project.json, models/<id>.ssp|.ifc|.json, locations/<id>.json.
+// =====================================================================================================
+const store = { models: [], locations: [], concepts: [] };
+const dirty = { models: new Set(), locations: new Set(), concepts: new Set(), removed: [] };
+let dirHandle = null, folder = 'none', lastSaved = 0, saveTimer = 0, idbTimer = 0, saving = false;
+const canFolder = 'showDirectoryPicker' in window || (typeof window.sketchup === 'object' && window.sketchup !== null);
+
+const idb = (() => {
+  let p = null;
+  const open = () => p ||= new Promise((res, rej) => {
+    const r = indexedDB.open('architectural-hub', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => {
+    const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
+    t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error);
+  }));
+  return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)) };
+})();
+
+// What the apps see: everything but the big payloads, which they ask for one at a time
+const meta = () => ({
+  models: store.models.map(({ ifc, ssp, ...m }) => ({ ...m, hasIfc: !!ifc })),
+  locations: store.locations.map(({ data, ...l }) => l),
+  concepts: store.concepts.map(({ ifc, state, ...c }) => ({ ...c, hasIfc: !!ifc })),
+});
+function broadcast() {
+  const msg = { ah: 1, type: 'store', store: meta() };
+  for (const f of open.values()) try { f.contentWindow?.postMessage(msg, '*'); } catch (e) { /* frame gone */ }
+}
+function storeChanged() {
+  broadcast();
+  renderProject();
+  clearTimeout(idbTimer);
+  idbTimer = setTimeout(() => idb.set('store', store).catch(e => console.warn('Saving in the browser failed', e)), 500);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveFolder, 1500);
+}
+function upsert(kind, rec) {
+  if (!rec?.id) return;
+  rec.updated ||= Date.now();
+  const list = store[kind], i = list.findIndex(x => x.id === rec.id);
+  if (i < 0) list.push(rec); else list[i] = rec;
+  dirty[kind].add(rec.id);
+  storeChanged();
+}
+function removeRec(kind, id) {
+  const list = store[kind], i = list.findIndex(x => x.id === id);
+  if (i < 0) return;
+  list.splice(i, 1);
+  dirty[kind].delete(id);
+  dirty.removed.push([kind, id]);
+  storeChanged();
+}
+
+// ---------------------------------------------------------------- messages from the apps
+let readyResolve;
+const ready = new Promise(r => { readyResolve = r; });
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (!d || d.ah !== 1 || !e.source) return;
+  const src = e.source;
+  const reply = (type, data) => src.postMessage({ ah: 1, type, reqId: d.reqId, ...data }, '*');
+  switch (d.type) {
+    case 'hello': ready.then(() => src.postMessage({ ah: 1, type: 'store', store: meta() }, '*')); break;
+    case 'putModel': upsert('models', d.model); break;
+    case 'deleteModel': removeRec('models', d.id); break;
+    case 'putLocation': upsert('locations', d.location); break;
+    case 'deleteLocation': removeRec('locations', d.id); break;
+    // an analysis concept: the IFC model is sent once; later updates keep it
+    case 'putConcept': { const old = store.concepts.find(c => c.id === d.concept?.id); upsert('concepts', old ? { ...old, ...d.concept } : d.concept); break; }
+    case 'deleteConcept': removeRec('concepts', d.id); break;
+    case 'getConcept': ready.then(() => reply('concept', { concept: store.concepts.find(c => c.id === d.id) || null })); break;
+    case 'getModel': ready.then(() => reply('model', { model: store.models.find(m => m.id === d.id) || null })); break;
+    case 'getLocation': ready.then(() => reply('location', { location: store.locations.find(l => l.id === d.id) || null })); break;
+    case 'openApp': if (byId(d.app)) go({ app: d.app }); break;
+  }
+});
+
+// ---------------------------------------------------------------- project folder
+async function dataDirs(create = true) {
+  const data = await dirHandle.getDirectoryHandle('data', { create });
+  return { data, models: await data.getDirectoryHandle('models', { create }), locations: await data.getDirectoryHandle('locations', { create }), concepts: await data.getDirectoryHandle('concepts', { create }) };
+}
+async function writeText(dir, name, text) {
+  const fh = await dir.getFileHandle(name, { create: true }), w = await fh.createWritable();
+  await w.write(text); await w.close();
+}
+async function readText(dir, name) { try { return await (await (await dir.getFileHandle(name)).getFile()).text(); } catch { return null; } }
+async function saveFolder(all = false) {
+  if (!dirHandle || folder !== 'ok' || saving) return;
+  saving = true; renderChip();
+  try {
+    const d = await dataDirs();
+    const ms = all ? store.models.map(m => m.id) : [...dirty.models], ls = all ? store.locations.map(l => l.id) : [...dirty.locations], cs = all ? store.concepts.map(c => c.id) : [...dirty.concepts];
+    dirty.models.clear(); dirty.locations.clear(); dirty.concepts.clear();
+    for (const id of ms) {
+      const m = store.models.find(x => x.id === id);
+      if (!m) continue;
+      const { ifc, ssp, ...rest } = m;
+      await writeText(d.models, `${id}.json`, JSON.stringify(rest, null, 1));
+      if (ssp) await writeText(d.models, `${id}.ssp`, ssp);
+      if (ifc) await writeText(d.models, `${id}.ifc`, ifc);
+    }
+    for (const id of ls) {
+      const l = store.locations.find(x => x.id === id);
+      if (l) await writeText(d.locations, `${id}.json`, JSON.stringify(l));
+    }
+    for (const id of cs) {
+      const c = store.concepts.find(x => x.id === id);
+      if (!c) continue;
+      const { ifc, ...rest } = c;
+      await writeText(d.concepts, `${id}.json`, JSON.stringify(rest));
+      if (ifc) await writeText(d.concepts, `${id}.ifc`, ifc);
+    }
+    for (const [kind, id] of dirty.removed.splice(0)) for (const ext of kind === 'locations' ? ['json'] : kind === 'concepts' ? ['json', 'ifc'] : ['json', 'ssp', 'ifc'])
+      try { await d[kind].removeEntry(`${id}.${ext}`); } catch { /* not there */ }
+    await writeText(d.data, 'project.json', JSON.stringify({
+      app: 'Architectural Hub', saved: new Date().toISOString(),
+      models: store.models.map(m => ({ id: m.id, name: m.name, source: m.source, updated: m.updated, files: [`models/${m.id}.json`, `models/${m.id}.ssp`, ...(m.ifc ? [`models/${m.id}.ifc`] : [])] })),
+      locations: store.locations.map(l => ({ id: l.id, name: l.name, lat: l.lat, lon: l.lon, updated: l.updated, file: `locations/${l.id}.json` })),
+      concepts: store.concepts.map(c => ({ id: c.id, app: c.app, name: c.name, updated: c.updated, files: [`concepts/${c.id}.json`, `concepts/${c.id}.ifc`] })),
+    }, null, 1));
+    lastSaved = Date.now();
+  } catch (e) {
+    console.error(e);
+    folder = (await dirHandle.queryPermission?.({ mode: 'readwrite' }).catch(() => 'denied')) === 'granted' ? 'error' : 'reconnect';
+  }
+  saving = false; renderChip();
+}
+// Read what is in the folder; anything newer than what the browser has comes in
+async function readFolder() {
+  let d;
+  try { d = await dataDirs(false); } catch { return 0; }
+  const idx = JSON.parse(await readText(d.data, 'project.json') || '{}');
+  let n = 0;
+  for (const e of idx.models || []) {
+    const cur = store.models.find(m => m.id === e.id);
+    if (cur && cur.updated >= e.updated) continue;
+    const rest = JSON.parse(await readText(d.models, `${e.id}.json`) || 'null');
+    if (!rest) continue;
+    const rec = { ...rest, ssp: await readText(d.models, `${e.id}.ssp`), ifc: await readText(d.models, `${e.id}.ifc`) };
+    if (cur) Object.assign(cur, rec); else store.models.push(rec);
+    n++;
+  }
+  for (const e of idx.locations || []) {
+    const cur = store.locations.find(l => l.id === e.id);
+    if (cur && cur.updated >= e.updated) continue;
+    const rec = JSON.parse(await readText(d.locations, `${e.id}.json`) || 'null');
+    if (!rec) continue;
+    if (cur) Object.assign(cur, rec); else store.locations.push(rec);
+    n++;
+  }
+  for (const e of idx.concepts || []) {
+    const cur = store.concepts.find(c => c.id === e.id);
+    if (cur && cur.updated >= e.updated) continue;
+    const rest = JSON.parse(await readText(d.concepts, `${e.id}.json`) || 'null');
+    if (!rest) continue;
+    const rec = { ...rest, ifc: await readText(d.concepts, `${e.id}.ifc`) };
+    if (cur) Object.assign(cur, rec); else store.concepts.push(rec);
+    n++;
+  }
+  return n;
+}
+async function useFolder(h) {
+  // the hub folder is architectural_hub; choosing the folder around it works too
+  if (h.name !== 'architectural_hub') try { h = await h.getDirectoryHandle('architectural_hub'); } catch { /* use the folder as chosen */ }
+  dirHandle = h;
+  folder = 'ok';
+  idb.set('dir', h).catch(() => {});
+  const n = await readFolder();
+  if (n) storeChanged();
+  await saveFolder(true);
+}
+async function connectFolder() {
+  if (!canFolder) return;
+  try {
+    if (dirHandle && folder !== 'ok') {
+      if (await dirHandle.requestPermission({ mode: 'readwrite' }) === 'granted') { await useFolder(dirHandle); return; }
+    }
+    const h = await window.showDirectoryPicker({ id: 'architectural-hub', mode: 'readwrite' });
+    await useFolder(h);
+  } catch (e) { if (e.name !== 'AbortError') { console.error(e); folder = 'error'; renderChip(); } }
+}
+function renderChip() {
+  if (inSU) {
+    const c = $('saveChip'), t = lastSaved ? new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    c.className = 'chip su';
+    c.title = `Bring the concept of the app in front into the SketchUp model, as an IFC model with all its information.${t ? ` The project was saved at ${t}.` : ''}`;
+    c.innerHTML = `${svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v3h16v-3"/>', 15)}<span>Export to SketchUp</span>`;
+    return;
+  }
+  const c = $('saveChip'), t = lastSaved ? new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const where = dirHandle ? `${dirHandle.name === 'architectural_hub' ? 'architectural_hub' : dirHandle.name}/data` : '';
+  const [cls, label, tip] = !canFolder ? ['', 'Saved in this browser', 'This browser cannot write to folders, so the project is kept in the browser only.']
+    : saving ? ['busy', 'Saving…', `Saving to ${where}`]
+    : folder === 'ok' ? ['ok', `Saved${t ? ' ' + t : ''}`, `Saved automatically to ${where}. Click to choose another folder.`]
+    : folder === 'reconnect' ? ['warn', 'Reconnect project folder', `Allow the hub to keep saving to ${where || 'the project folder'}`]
+    : folder === 'error' ? ['warn', 'Could not save. Retry', 'Saving to the project folder failed. Click to try again or choose the folder.']
+    : ['warn', 'Save to project folder', 'Choose the architectural_hub folder once; the project then saves there automatically. Until then it is kept in this browser.'];
+  c.className = 'chip ' + cls;
+  c.title = tip;
+  c.innerHTML = `${svg(cls === 'ok' ? '<path d="M20 6 9 17l-5-5"/>' : cls === 'busy' ? '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>' : '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', 14)}<span>${label}</span>`;
+}
+$('saveChip').onclick = () => {
+  if (inSU) { openExport(); return; }
+  if (!canFolder) return;
+  if (folder === 'ok') { dirHandle = null; folder = 'none'; }
+  connectFolder();
+};
+
+// ---------------------------------------------------------------- the project on the home view
+function renderProject() {
+  const when = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(t).toLocaleDateString(); };
+  const item = (app, x, sub, sum) => `<button class="pitem" data-app="${app}" data-id="${esc(x.id)}" title="Open in ${esc(appOr(app).name)}">
+    <span class="pim" style="${x.thumb ? `background-image:url('${x.thumb}')` : ''}"></span><span class="ptx"><b>${esc(x.name)}</b>${sum ? `<small class="sum">${esc(sum)}</small>` : ''}<small>${esc(sub)}</small></span></button>`;
+  const ll = l => `${Math.abs(l.lat).toFixed(3)}° ${l.lat >= 0 ? 'N' : 'S'}, ${Math.abs(l.lon).toFixed(3)}° ${l.lon >= 0 ? 'E' : 'W'}`;
+  const col = (app, title, list, empty) => `<div><h3>${svg(appOr(app).icon, 14)} ${title} <span>${list.length}</span></h3>${list.length ? `<div class="plist">${list.join('')}</div>` : `<p class="pnone">${empty}</p>`}</div>`;
+  const newest = list => [...list].sort((p, q) => q.updated - p.updated);
+  let body = '';
+  if (stage === 'site') {
+    body = col('site', 'Locations', newest(store.locations).map(l => item('site', l, `${ll(l)} · ${when(l.updated)}`, [l.city, l.country].filter(Boolean).join(', ') + (l.buildings ? ` · ${l.buildings} buildings` : '') + (l.labels ? ` · ${l.labels} labels` : ''))),
+      'Add a site in <button class="text" data-open="site">Site Context</button>. Until then the apps use a default location, Denver, Colorado.');
+  } else if (stage === 'design') {
+    body = col('plan', 'Models', newest(store.models.filter(m => byId(m.source === 'AI Builder' ? 'ai' : m.source === '3D Planner' ? '3d' : 'plan'))).map(m => item(m.source === 'AI Builder' ? 'ai' : m.source === '3D Planner' ? '3d' : 'plan', m, `${m.ifc || m.hasIfc ? '' : 'plan only · '}${when(m.updated)}`, `${m.source && m.source !== 'Space Planner' ? m.source + ' · ' : ''}${m.stats?.spaces ?? '?'} spaces · ${m.stats?.floors ?? 1} floor${(m.stats?.floors ?? 1) === 1 ? '' : 's'}${m.stats?.area ? ` · ${Math.round(m.stats.area).toLocaleString('en-US')} m²` : ''}`)),
+      'Model a building in <button class="text" data-open="3d">3D Planner</button>.');
+  } else {
+    const cols = APPS.filter(a => a.stage === 'analyze').map(a => [a, newest(store.concepts.filter(c => c.app === a.id))]).filter(([, l]) => l.length);
+    body = cols.map(([a, l]) => col(a.id, a.name, l.map(c => item(a.id, c, `${c.from ? `from ${c.from} · ` : ''}${when(c.updated)}`, (c.summary || []).map(([k, v]) => `${k} ${v}`).join(' · '))), '')).join('')
+      || '<p class="pnone">Concepts you make in the Analyze apps are kept here, with their results.</p>';
+  }
+  $('proj').innerHTML = `<h2>In this project</h2><div class="pcols">${body}</div>`;
+  requestAnimationFrame(evenItems);
+  for (const b of $('proj').querySelectorAll('.pitem')) b.onclick = () => focusIn(b.dataset.app, b.dataset.id);
+  for (const b of $('proj').querySelectorAll('[data-open]')) b.onclick = () => go({ app: b.dataset.open });
+}
+// Every item of the project as tall as the tallest one, across all the lists of the tab
+function evenItems() {
+  const items = [...document.querySelectorAll('#proj .pitem')];
+  items.forEach(b => { b.style.minHeight = ''; });
+  const h = Math.max(0, ...items.map(b => b.offsetHeight));
+  if (h) items.forEach(b => { b.style.minHeight = h + 'px'; });
+}
+window.addEventListener('resize', () => requestAnimationFrame(evenItems));
+// Open an app and bring up one of its concepts (the app may still be opening, so ask a few times)
+function focusIn(app, id) {
+  go({ app });
+  let n = 0;
+  const t = setInterval(() => { const f = open.get(app); try { f?.contentWindow?.postMessage({ ah: 1, type: 'focus', id }, '*'); } catch (e) { /* not ready */ } if (++n >= 8) clearInterval(t); }, 700);
+}
+
+(async function loadProject() {
+  try { const s = await idb.get('store'); if (s) { store.models = s.models || []; store.locations = s.locations || []; store.concepts = s.concepts || []; } } catch (e) { console.warn('No saved project in the browser', e); }
+  if (inSU) {   // in SketchUp the project folder is always there, through the extension
+    dirHandle = new SUDir(); folder = 'ok';
+    try { await readFolder(); } catch (e) { console.warn(e); }
+    try { sketchup.ah_ready(); } catch (e) { /* older extension */ }
+  } else try {
+    const h = await idb.get('dir');
+    if (h) {
+      dirHandle = h;
+      folder = (await h.queryPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'reconnect';
+      if (folder === 'ok') { await readFolder(); }
+    }
+  } catch (e) { console.warn(e); }
+  readyResolve();
+  renderProject(); renderChip(); broadcast();
+  if (folder === 'ok') saveFolder(true);
+})();
+window.__hub = { store, meta, upsert, removeRec, useFolder, saveFolder, readFolder, get folder() { return folder; }, get lastSaved() { return lastSaved; } };
+
+
+// =====================================================================================================
+// SketchUp: the hub runs in the Architectural Hub extension's dialog. The project is saved through the extension (in
+// architectural_hub/data, no folder to choose), and the concept of the app in front can be brought into the model.
+// =====================================================================================================
+const inSU = typeof window.sketchup === 'object' && window.sketchup !== null;
+const suReads = new Map();
+window.__suRead = (id, text) => { const f = suReads.get(id); suReads.delete(id); f?.(text); };
+function suRead(rel) {
+  return new Promise(res => {
+    const id = 'r' + Math.random().toString(36).slice(2);
+    suReads.set(id, res);
+    try { sketchup.ah_read(id, rel); } catch (e) { suReads.delete(id); res(null); }
+    setTimeout(() => { if (suReads.delete(id)) res(null); }, 20000);
+  });
+}
+// A folder of architectural_hub, as the extension sees it, with the parts of the browser's folder handles the hub uses
+class SUDir {
+  constructor(path = '', name = 'architectural_hub') { this.path = path; this.name = name; }
+  async getDirectoryHandle(n) { return new SUDir(this.path + n + '/', n); }
+  async getFileHandle(n) {
+    const rel = this.path + n;
+    return {
+      createWritable: async () => { const parts = []; return { write: async t => { parts.push(typeof t === 'string' ? t : await t.text()); }, close: async () => { sketchup.ah_write(rel, parts.join('')); } }; },
+      getFile: async () => ({ text: async () => { const t = await suRead(rel); if (t == null) throw new Error('missing'); return t; } }),
+    };
+  }
+  async removeEntry(n) { sketchup.ah_remove(this.path + n); }
+  async queryPermission() { return 'granted'; }
+  async requestPermission() { return 'granted'; }
+}
+let suHost = null;
+window.__suHost = h => { suHost = h; renderChip(); };
+window.__suScenes = h => { suHost = h; syncExportScenes(); };
+
+// ---------------------------------------------------------------- export: the concept, as an IFC model with its information
+const APP_LABEL = id => byId(id)?.name || id;
+const pendingExports = new Map();
+function askExport(appId) {
+  const f = open.get(appId);
+  return new Promise(res => {
+    if (!f?.contentWindow) return res(null);
+    const reqId = 'x' + Math.random().toString(36).slice(2);
+    pendingExports.set(reqId, res);
+    f.contentWindow.postMessage({ ah: 1, type: 'export', reqId }, '*');
+    setTimeout(() => { if (pendingExports.delete(reqId)) res({ error: 'The app did not answer.' }); }, 60000);
+  });
+}
+window.addEventListener('message', e => { const d = e.data; if (d?.ah === 1 && d.type === 'exported' && pendingExports.has(d.reqId)) { const f = pendingExports.get(d.reqId); pendingExports.delete(d.reqId); f(d.data); } });
+
+// Property sets added to the IFC model: one per element and group of values, and the concept's on the building
+const IFC_GUID = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
+const ifcGuid = () => IFC_GUID[Math.floor(Math.random() * 4)] + Array.from({ length: 21 }, () => IFC_GUID[Math.floor(Math.random() * 64)]).join('');
+const ifcStr = s => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]/g, ch => `\\X2\\${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}\\X0\\`) + "'";
+const ifcVal = v => typeof v === 'boolean' ? `IFCBOOLEAN(.${v ? 'T' : 'F'}.)` : typeof v === 'number' && isFinite(v) ? `IFCREAL(${Number.isInteger(v) ? v + '.' : String(+v.toFixed(6)).replace(/^(-?\d+)$/, '$1.')})` : `IFCTEXT(${ifcStr(v)})`;
+function enrichIfc(text, items = [], building = {}, heat = null) {
+  const guids = new Map(), types = new Map();
+  let max = 0, bld = null, proj = null;
+  for (const m of text.matchAll(/^#(\d+)\s*=\s*(IFC\w+)\(\s*'([^']*)'/gm)) {
+    const id = +m[1];
+    guids.set(id, m[3]); types.set(id, m[2]);
+    if (!bld && m[2] === 'IFCBUILDING') bld = id;
+    if (!proj && m[2] === 'IFCPROJECT') proj = id;
+  }
+  for (const m of text.matchAll(/^#(\d+)\s*=/gm)) max = Math.max(max, +m[1]);
+  const out = [];
+  let n = max, count = 0;
+  const add = s => { out.push(`#${++n}=${s};`); return n; };
+  const attach = (id, psets) => {
+    for (const [name, props] of Object.entries(psets || {})) {
+      const ps = Object.entries(props || {}).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => add(`IFCPROPERTYSINGLEVALUE(${ifcStr(k)},$,${ifcVal(v)},$)`));
+      if (!ps.length) continue;
+      const set = add(`IFCPROPERTYSET(${ifcStr(ifcGuid())},$,${ifcStr(name)},$,(${ps.map(p => '#' + p).join(',')}))`);
+      add(`IFCRELDEFINESBYPROPERTIES(${ifcStr(ifcGuid())},$,$,$,(#${id}),#${set})`);
+      count++;
+    }
+  };
+  for (const it of items) if (guids.has(it.id)) attach(it.id, it.psets);
+  if (bld || proj) attach(bld || proj, building);
+  const heatGuids = [], heatEls = {};
+  if (heat?.items?.length) {
+    // Each space's heatmap: an IfcBuildingElementProxy with a surface model, one shell per color band (styled with
+    // its color), in the storey of the space, carrying the values of the heatmap.
+    const body = text.match(/^#(\d+)\s*=\s*IFCGEOMETRICREPRESENTATIONSUBCONTEXT\(\s*'Body'/m) || text.match(/^#(\d+)\s*=\s*IFCGEOMETRICREPRESENTATIONCONTEXT\(/m);
+    const ifc2x3 = /FILE_SCHEMA\s*\(\s*\(\s*'IFC2X3/i.test(text);
+    const k = /IFCSIUNIT\(\*,\.LENGTHUNIT\.,\.MILLI\.,\.METRE\.\)/.test(text) ? 1000 : 1;
+    const dec = v => { const t = String(+v.toFixed(4)); return /[.eE]/.test(t) ? t : t + '.'; }, num = v => dec(v * k);
+    if (body) {
+      const styles = heat.legend.map(l => {
+        const [r, g, b] = [1, 3, 5].map(i => +(parseInt(l.color.slice(i, i + 2), 16) / 255).toFixed(4));
+        const st = add(`IFCSURFACESTYLE(${ifcStr('Heatmap ' + l.label)},.BOTH.,(#${add(`IFCSURFACESTYLERENDERING(#${add(`IFCCOLOURRGB($,${dec(r)},${dec(g)},${dec(b)})`)},0.,$,$,$,$,$,$,.FLAT.)`)}))`);
+        return ifc2x3 ? add(`IFCPRESENTATIONSTYLEASSIGNMENT((#${st}))`) : st;
+      });
+      const origin = add(`IFCLOCALPLACEMENT($,#${add(`IFCAXIS2PLACEMENT3D(#${add('IFCCARTESIANPOINT((0.,0.,0.))')},$,$)`)})`);
+      const byStorey = new Map();
+      for (const it of heat.items) {
+        const pts = new Map(), pt = q => { const key = q.join(','); if (!pts.has(key)) pts.set(key, add(`IFCCARTESIANPOINT((${q.map(num).join(',')}))`)); return pts.get(key); };
+        const shells = [];
+        heat.legend.forEach((_, b) => {
+          const faces = it.faces.filter(f => f.bin === b).map(f => add(`IFCFACE((#${add(`IFCFACEOUTERBOUND(#${add(`IFCPOLYLOOP((${f.pts.map(q => '#' + pt(q)).join(',')}))`)},.T.)`)}))`));
+          if (!faces.length) return;
+          const sm = add(`IFCSHELLBASEDSURFACEMODEL((#${add(`IFCOPENSHELL((${faces.map(f => '#' + f).join(',')}))`)}))`);
+          add(`IFCSTYLEDITEM(#${sm},(#${styles[b]}),$)`);
+          shells.push(sm);
+        });
+        if (!shells.length) continue;
+        const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(#${add(`IFCSHAPEREPRESENTATION(#${body[1]},'Body','SurfaceModel',(${shells.map(x => '#' + x).join(',')}))`)}))`);
+        const g = ifcGuid();
+        const el = add(`IFCBUILDINGELEMENTPROXY(${ifcStr(g)},$,${ifcStr(it.name)},${ifcStr(heat.title)},'Heatmap',#${origin},#${shape},$,${ifc2x3 ? '$' : '.NOTDEFINED.'})`);
+        attach(el, it.psets);
+        heatGuids.push(g); heatEls[g] = it.psets;
+        const where = types.get(it.container) === 'IFCBUILDINGSTOREY' ? it.container : bld;
+        if (where) { if (!byStorey.has(where)) byStorey.set(where, []); byStorey.get(where).push(el); }
+      }
+      for (const [where, els] of byStorey) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${ifcStr(ifcGuid())},$,'Heatmaps',$,(${els.map(e => '#' + e).join(',')}),#${where})`);
+    }
+  }
+  const end = text.lastIndexOf('ENDSEC;');
+  const ifc = out.length && end > 0 ? text.slice(0, end) + out.join('\n') + '\n' + text.slice(end) : text;
+  const elements = {};
+  for (const it of items) { const g = guids.get(it.id); if (g) elements[g] = it.psets; }
+  Object.assign(elements, heatEls);
+  return { ifc, elements, psets: count, heat: heatGuids };
+}
+
+let exp = null;   // the export being set up
+async function openExport() {
+  if (!inSU) return;
+  if (!current) { toast('Open an app and the concept you want to bring into SketchUp, then click Export to SketchUp.'); return; }
+  const appId = current, a = byId(appId);
+  exp = { appId };
+  $('hubToast').hidden = true;
+  $('exDlg').hidden = false;
+  $('exTitle').textContent = `Export to SketchUp`;
+  $('exBody').innerHTML = `<p class="ex-wait"><span class="spin"></span>Getting the concept from ${esc(a.name)}…</p>`;
+  $('exOk').disabled = true;
+  try { sketchup.ah_scenes(); } catch (e) { /* older extension */ }
+  const data = await askExport(appId);
+  if (exp?.appId !== appId) return;
+  if (!data || data.error || !data.ifc) {
+    $('exBody').innerHTML = `<p class="ex-msg">${esc(data?.error || `${a.name} has no concept to export yet. Add or open a concept in it first.`)}</p>`;
+    return;
+  }
+  const rich = enrichIfc(data.ifc, data.elements, data.building, data.heatmaps);
+  exp = { appId, data, rich };
+  const nHeat = rich.heat.length;
+  const nEl = Object.keys(rich.elements).length - rich.heat.length, loc = data.location, sum = data.summary || [];
+  $('exBody').innerHTML = `
+    <div class="ex-what"><span class="ex-ic">${svg(a.icon, 18, '#fff')}</span><div><b>${esc(data.name)}</b><small>${esc(a.name)} · IFC model, ${(rich.ifc.length / 1048576).toFixed(1)} MB</small></div></div>
+    ${sum.length ? `<div class="ex-sum">${sum.map(([k, v]) => `<span><small>${esc(k)}</small>${esc(v)}</span>`).join('')}</div>` : ''}
+    <p class="ex-info">${nEl ? `${nEl.toLocaleString('en-US')} objects carry their details${data.detail ? ` (${esc(data.detail)})` : ''}, ` : ''}and the concept's own information goes on the building. Everything is in the IFC model and in each object's attributes in SketchUp.</p>
+    <h3>Where</h3>
+    <label class="ex-opt"><input type="radio" name="exScene" value="current" checked><span><b>Current scene</b><small id="exCur">Add it to the scene you are in.</small></span></label>
+    <label class="ex-opt"><input type="radio" name="exScene" value="new"><span><b>New scene</b><small>A scene of its own, showing this concept and not the others exported.</small>
+      <input type="text" id="exScName" value="${esc(data.name)}" aria-label="Name of the new scene"></span></label>
+    ${nHeat ? `<label class="ex-chk"><input type="checkbox" id="exHeat" checked><span>Include the heatmaps: <b>${esc(data.heatmaps.title)}</b> of ${nHeat} space${nHeat > 1 ? 's' : ''}, in their colors and with their values, on a tag of their own</span></label>` : ''}
+    ${loc ? `<label class="ex-chk"><input type="checkbox" id="exLoc" ${loc.isDefault ? '' : 'checked'}><span>Set the model's location to <b>${esc(loc.name)}</b> (${Math.abs(loc.lat).toFixed(3)}° ${loc.lat >= 0 ? 'N' : 'S'}, ${Math.abs(loc.lon).toFixed(3)}° ${loc.lon >= 0 ? 'E' : 'W'}${loc.north ? `, north ${loc.north}°` : ''})</span></label>` : ''}`;
+  for (const r of document.querySelectorAll('[name=exScene]')) r.onchange = () => { $('exScName').disabled = !document.querySelector('[name=exScene][value=new]').checked; };
+  $('exScName').disabled = true;
+  syncExportScenes();
+  $('exOk').disabled = false;
+  $('exOk').focus();
+}
+function syncExportScenes() {
+  const el = $('exCur');
+  if (!el || !suHost) return;
+  el.textContent = suHost.scene ? `Add it to the scene “${suHost.scene}” of ${suHost.model}.` : `Add it to ${suHost.model} (it has no scenes yet).`;
+}
+function closeExport() { $('exDlg').hidden = true; exp = null; }
+$('exCancel').onclick = closeExport;
+$('exDlg').addEventListener('mousedown', e => { if (e.target === $('exDlg')) closeExport(); });
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('exDlg').hidden) return closeExport();
+  // Esc pressed while the hub, not the open app, has the keyboard: pass it to the app, so its paint bucket (or other
+  // tool) stops and the cursor turns back to normal, and give the app the keyboard back.
+  const f = current && open.get(current);
+  if (!f) return;
+  try { f.contentWindow?.postMessage({ ah: 1, type: 'key', key: 'Escape' }, '*'); } catch (err) { /* frame gone */ }
+  f.focus();
+});
+$('exOk').onclick = () => {
+  if (!exp?.data) return;
+  const { data, appId } = exp, rich = $('exHeat') && !$('exHeat').checked ? enrichIfc(data.ifc, data.elements, data.building) : exp.rich, scene = document.querySelector('[name=exScene]:checked')?.value || 'current';
+  const payload = { app: appId, appName: APP_LABEL(appId), name: data.name, ifc: rich.ifc, scene, sceneName: $('exScName')?.value || data.name,
+    elements: rich.elements, building: data.building || {}, summary: data.summary || [], heatmaps: rich.heat.length ? { title: data.heatmaps.title, guids: rich.heat } : null, location: data.location && $('exLoc')?.checked ? data.location : null, solids: Array.isArray(data.solids) && data.solids.length ? data.solids : null };
+  $('exOk').disabled = true;
+  $('exBody').insertAdjacentHTML('beforeend', '<p class="ex-wait"><span class="spin"></span>SketchUp is importing the model…</p>');
+  setTimeout(() => { try { sketchup.ah_export(JSON.stringify(payload)); } catch (e) { toast(`Could not reach SketchUp: ${e.message}`, true); closeExport(); } }, 30);
+};
+window.__suExported = r => {
+  if (r?.host) suHost = r.host;
+  closeExport();
+  toast(r?.message || 'Exported.', !r?.ok);
+};
+let toastT = 0;
+function toast(msg, err) {
+  const t = $('hubToast');
+  t.textContent = msg; t.className = err ? 'err' : ''; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 7000);
+}
+
+fromHash();
+</script>
+</body>
+</html>

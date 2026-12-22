@@ -75,6 +75,8 @@
         return;
       }
       try { localStorage.setItem(KEY, new Date().toISOString()); } catch (err) { /* asked again next time */ }
+      // kept on this computer only, to pre-fill later surveys
+      try { localStorage.setItem('ah_tester_email', inputs.find(([label]) => label === 'Email')[1].value.trim()); } catch (err) { /* surveys will ask */ }
       locked = false;
       gate.remove();
       style.remove();

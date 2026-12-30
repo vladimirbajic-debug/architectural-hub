@@ -796,6 +796,9 @@ const da = (m2, d = 0) => fmtN(m2 * uk() * uk(), d);             // an area
 const daF = m2 => da(m2, opt.units === 'si' ? 1 : 0);
 const typedLen = s => { const n = typedNum(s); return n == null ? null : n / uk(); }; // a typed length, back to metres
 let spaces = [];          // {id, name, color, alpha, faces, cuts, ver}
+let land = [];            // landscape objects (not spaces): {id, type, x, y, z, s, a} or {id, type, pts, z, s} for outlines and hedges
+let landSel = new Set();
+const hasModel = () => spaces.length > 0 || land.length > 0;
 let rel = [];             // [intruder id, host id]: the host's shape is its own less the intruder's
 let nextId = 1, verSeq = 1;
 let sel = new Set();      // selected space ids
@@ -835,10 +838,11 @@ function pruneTypes() { const used = new Set([...spaces, ...rooms].map(s => ck(s
 
 // ---------- undo ----------
 const undoStack = [], redoStack = [];
-const snapshot = () => JSON.stringify({spaces: spaces.map(s => ({id: s.id, name: s.name, color: s.color, alpha: s.alpha, planned: s.planned, fh: s.fh, faces: s.faces, cuts: s.cuts})), rel, nextId, types: {...types}, site: {...site}, rooms: rooms.map(r => ({id: r.id, name: r.name, color: r.color, type: r.type, z: r.z, owner: r.owner, mp: r.mp}))});
+const snapshot = () => JSON.stringify({spaces: spaces.map(s => ({id: s.id, name: s.name, color: s.color, alpha: s.alpha, planned: s.planned, fh: s.fh, faces: s.faces, cuts: s.cuts})), land, rel, nextId, types: {...types}, site: {...site}, rooms: rooms.map(r => ({id: r.id, name: r.name, color: r.color, type: r.type, z: r.z, owner: r.owner, mp: r.mp}))});
 function restore(str) {
   const o = JSON.parse(str);
   spaces = o.spaces.map(s => { const S = {...s, ver: 0}; touch(S); return S; });
+  land = o.land || []; landSel = new Set([...landSel].filter(id => land.some(l => l.id === id)));
   rel = o.rel; nextId = o.nextId; types = o.types || {}; rooms = (o.rooms || []).map(r => ({...r})); v2.sel = new Set([...v2.sel].filter(id => rooms.some(r => r.id === id)));
   if (o.site) { const changed = o.site.rot !== site.rot || o.site.mode !== site.mode || o.site.loc !== site.loc || o.site.labels !== site.labels || o.site.style !== site.style || JSON.stringify([o.site.hidden, o.site.colors, o.site.map]) !== JSON.stringify([site.hidden, site.colors, site.map]); Object.assign(site, o.site); site.hidden ||= []; site.colors ||= {}; if (changed) { rebuildSite(); renderSite(); } }
   sel = new Set([...sel].filter(byId)); if (!byId(editId)) editId = null;
@@ -1082,6 +1086,7 @@ function viewTo(key) { const s = camState(); setCam(new THREE.Vector3(...VIEWS[k
 function allBox() {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const S of spaces) { const b = bboxOf(S.faces); for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], b.lo[k]); hi[k] = Math.max(hi[k], b.hi[k]); } }
+  for (const L of land) { const b = landBox(L); for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], b.lo[k]); hi[k] = Math.max(hi[k], b.hi[k]); } }
   return isFinite(lo[0]) ? {lo, hi} : null;
 }
 function fitAll(box = allBox(), keepDir = true) {
@@ -1215,7 +1220,7 @@ function syncScene() {
   } else { vpts.visible = false; if (vpts.parent) vpts.parent.remove(vpts); if (!hlObj()) hlPiece = -1; }
   showHighlight(hlPiece);
   axesLines.visible = sel.size === 0 && editId == null; // no coordinate axes while a space is selected
-  $('empty').hidden = spaces.length > 0;
+  $('empty').hidden = hasModel();
 }
 // the space whose faces are under the pointer: the one being edited, or the one selected
 const hlObj = () => editId != null ? gmap.get(editId) : (tool === 'select' && sel.size === 1 ? gmap.get([...sel][0]) : null);
@@ -1235,7 +1240,7 @@ function setXf(id, dx, dy, dz, ang = 0, cx = 0, cy = 0) {
   o.group.updateMatrixWorld(true);
 }
 const clearXf = () => { for (const o of gmap.values()) { o.group.matrixAutoUpdate = true; o.group.position.set(0, 0, 0); o.group.rotation.set(0, 0, 0); o.group.updateMatrix(); o.group.updateMatrixWorld(true); } };
-function refresh() { syncRooms(); override.clear(); clearXf(); syncScene(); schedulePanel(); invalidate(); scheduleSave(); if (v2.on) { renderRooms(); render2(); } }
+function refresh() { syncRooms(); override.clear(); clearXf(); syncScene(); syncLand(); schedulePanel(); invalidate(); scheduleSave(); if (v2.on) { renderRooms(); render2(); } }
 
 // =====================================================================================================================
 // PICKING AND PROJECTION
@@ -1376,6 +1381,7 @@ const GEAR = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke
 // the buttons on the right: [id, tip, key, picture, [items: tool, tip, key, picture]]
 const RAIL = [
   {k: 'create', name: 'Create spaces', img: 'create', items: [['rect', 'Rectangular space', 'B', 'rectangle_space'], ['oval', 'Oval space: click two opposite corners of its box', 'O', 'oval_space'], ['pencil', 'Draw the shape of a space with the pen', 'N', 'pen']]},
+  {k: 'land', name: 'Landscape: trees, bushes, ponds (not counted as spaces)', img: 'land', items: [['l-tree', 'Tree', '', 'l_tree'], ['l-conifer', 'Conifer', '', 'l_conifer'], ['l-bush', 'Bush', '', 'l_bush'], ['l-hedge', 'Hedge: click the points of its line', '', 'l_hedge'], ['l-pond', 'Pond: click the corners of its outline', '', 'l_pond'], ['l-lawn', 'Lawn: click the corners of its outline', '', 'l_lawn'], ['l-rock', 'Rock', '', 'l_rock']]},
   {k: 'type', name: 'Space types: pick a colour and paint it on space solids to assign their space type', key: 'K', img: 'type', tool: 'paint'},
   {k: 'modify', name: 'Modify spaces', img: 'modify', items: [['del', 'Delete the selected spaces', 'Del', 'delete'], ['rotate', 'Rotate', 'Q', 'rotate'], ['union', 'Union: merge the selected spaces that touch or overlap into one solid', 'U', 'union'], ['subtract', 'Subtract: select the cutting space first, then the space to cut. The overlap is taken out of the second one; the first is used up', 'X', 'subtract'], ['xform', 'Turn and skew: show handles on the base of the selected space', 'T', 'xform']]},
   {k: 'settings', name: 'Settings of this concept', svg: GEAR}];
@@ -1386,7 +1392,7 @@ const RAIL2 = [
   {k: 'settings', name: 'Settings of this concept', svg: GEAR}];
 const curRail = () => v2.on ? RAIL2 : RAIL;
 let flyOpen = null;
-const ICONS = {xform: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17l3-8h11l-3 8z"/><path d="M4 6a6 6 0 0 1 6-3"/><path d="M10 3 8 1.5M10 3 8.3 5"/></svg>', fill_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M8 9l4 4M8 13l4-4M13 13l3 3" opacity=".8"/><path d="M14 9h4v4"/></svg>', divide: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 15l16-6" stroke-dasharray="3 2"/></svg>', pointer: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg>', subtract: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v7h-5a4 4 0 0 0-4 4v5H4z"/><path d="M15 11a4 4 0 0 0-4 4v0" opacity="0"/><path d="M20 15v5h-5" stroke-dasharray="2 2" opacity=".6"/><path d="M11 20v-5a4 4 0 0 1 4-4h5" stroke-dasharray="2 2" opacity=".6"/></svg>', oval_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg>', union: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10v6h6v10H10v-6H4z"/><path d="M10 10h4v4h-4z" stroke-dasharray="2 2" opacity=".6"/></svg>', rectangle_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 6h0M20 6h0M4 18h0M20 18h0" stroke-width="3.4"/></svg>', pen: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.2L16.2 4.6a1.6 1.6 0 0 1 2.2 0l1 1a1.6 1.6 0 0 1 0 2.2L8.2 19z"/><path d="M14.5 6.3l3.2 3.2M5 15.8l3.2 3.2"/></svg>', create: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke-width="2.2"/></svg>', type: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 15.5l5-2.5 5 2.5v5l-5 2.5-5-2.5z"/><path d="M3.5 15.5l5 2.5 5-2.5M8.5 18v5"/><path d="M12.5 2.5l6 6-4.5 4.5-6-6z"/><path d="M20 11.2c1 1.4 1.6 2.3 1.6 3a1.6 1.6 0 0 1-3.2 0c0-.7.6-1.6 1.6-3z" fill="currentColor"/></svg>', modify: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>', delete: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>', rotate: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5V9h-5.5"/></svg>'};
+const ICONS = {land: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 3.5 11h2L3 16h10l-2.5-5h2z"/><path d="M8 16v5M2 21h20"/><circle cx="17.5" cy="15.5" r="3.5"/><path d="M17.5 19v2"/></svg>', l_tree: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="6.5"/><path d="M12 12v10M12 16l3-3"/></svg>', l_conifer: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 7 10h2.5L5 17h14l-4.5-7H17zM12 17v5"/></svg>', l_bush: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19a4 4 0 0 1 0-8 4 4 0 0 1 4-5 4.5 4.5 0 0 1 7 1 4 4 0 0 1 4 5 3.5 3.5 0 0 1-1 7z"/><path d="M3 21h18"/></svg>', l_hedge: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0v9H3z"/></svg>', l_pond: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6c4-2 6 1 10 1s5 4 3 7-6 1-9 4-8 1-8-4 1-7 4-8z"/><path d="M8 11q2-1.5 4 0t4 0"/></svg>', l_lawn: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M6 20l-2-7M7 20v-9M8 20l2-7M15 20l-2-8M16 20V9M17 20l3-8"/></svg>', l_rock: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18l3-8 6-4 7 5 2 7z"/><path d="M12 6l-1 7 8-2M11 13l-5-3"/></svg>', xform: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17l3-8h11l-3 8z"/><path d="M4 6a6 6 0 0 1 6-3"/><path d="M10 3 8 1.5M10 3 8.3 5"/></svg>', fill_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M8 9l4 4M8 13l4-4M13 13l3 3" opacity=".8"/><path d="M14 9h4v4"/></svg>', divide: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 15l16-6" stroke-dasharray="3 2"/></svg>', pointer: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg>', subtract: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v7h-5a4 4 0 0 0-4 4v5H4z"/><path d="M15 11a4 4 0 0 0-4 4v0" opacity="0"/><path d="M20 15v5h-5" stroke-dasharray="2 2" opacity=".6"/><path d="M11 20v-5a4 4 0 0 1 4-4h5" stroke-dasharray="2 2" opacity=".6"/></svg>', oval_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg>', union: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10v6h6v10H10v-6H4z"/><path d="M10 10h4v4h-4z" stroke-dasharray="2 2" opacity=".6"/></svg>', rectangle_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 6h0M20 6h0M4 18h0M20 18h0" stroke-width="3.4"/></svg>', pen: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.2L16.2 4.6a1.6 1.6 0 0 1 2.2 0l1 1a1.6 1.6 0 0 1 0 2.2L8.2 19z"/><path d="M14.5 6.3l3.2 3.2M5 15.8l3.2 3.2"/></svg>', create: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke-width="2.2"/></svg>', type: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 15.5l5-2.5 5 2.5v5l-5 2.5-5-2.5z"/><path d="M3.5 15.5l5 2.5 5-2.5M8.5 18v5"/><path d="M12.5 2.5l6 6-4.5 4.5-6-6z"/><path d="M20 11.2c1 1.4 1.6 2.3 1.6 3a1.6 1.6 0 0 1-3.2 0c0-.7.6-1.6 1.6-3z" fill="currentColor"/></svg>', modify: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>', delete: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>', rotate: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5V9h-5.5"/></svg>'};
 function buildRail() {
   $('rail').innerHTML = `<div class="grp">${curRail().map(m => `<button class="tool" data-m="${m.k}" data-tip="${esc(m.name)}" ${m.key ? `data-key="${m.key}"` : ''} aria-label="${esc(m.name)}">${m.svg || ICONS[m.img]}</button>`).join('')}</div>`;
   for (const b of $('rail').querySelectorAll('button')) b.onclick = e => { e.stopPropagation(); railClick(b.dataset.m); };
@@ -1420,7 +1426,7 @@ function railClick(k) {
 function flyPick(it) {
   closePops();
   if (v2.on) { if (it === 'del') deleteRooms2(); else if (it === 'divide') { if (v2.sel.size === 1) startDivide2([...v2.sel][0]); else status('Select one room to divide.', true); } else setTool2(it); return; }
-  if (it === 'del') { if (!sel.size) status('Select a space first.'); else deleteSel(); return; }
+  if (it === 'del') { if (!sel.size && !landSel.size) status('Select a space first.'); else deleteSel(); return; }
   if (it === 'union') { unionSel(); return; }
   if (it === 'subtract') { subtractSel(); return; }
   if (it === 'xform') { toggleXform(); return; }
@@ -1432,11 +1438,11 @@ function syncRail() {
   for (const b of $('rail').querySelectorAll('button')) {
     const m = curRail().find(x => x.k === b.dataset.m);
     b.classList.toggle('on', m.tool ? tool === m.tool : m.items ? (m.items.some(it => it[0] === tool) || flyOpen === m.k) : !$('setPop').hidden);
-    b.disabled = editing && (m.k === 'create' || m.k === 'type');
+    b.disabled = editing && (m.k === 'create' || m.k === 'type' || m.k === 'land');
   }
   for (const b of $('fly').querySelectorAll('button')) {
     const it = b.dataset.it; b.classList.toggle('on', it === 'xform' ? handlesOn : it === tool);
-    b.disabled = (it === 'del' || it === 'rotate') ? !(v2.on ? v2.sel.size : sel.size) : it === 'divide' ? v2.sel.size !== 1 : it === 'xform' ? (!handlesOn && sel.size !== 1) || editing : it === 'union' ? sel.size < 2 || editing : it === 'subtract' ? sel.size !== 2 || editing : it === 'line' ? !(editing || sel.size === 1) : false;
+    b.disabled = (it === 'del' || it === 'rotate') ? !(v2.on ? v2.sel.size : sel.size || (it === 'del' && landSel.size)) : it === 'divide' ? v2.sel.size !== 1 : it === 'xform' ? (!handlesOn && sel.size !== 1) || editing : it === 'union' ? sel.size < 2 || editing : it === 'subtract' ? sel.size !== 2 || editing : it === 'line' ? !(editing || sel.size === 1) : false;
   }
 }
 const hoverTip = document.createElement('div'); hoverTip.id = 'hoverTip'; hoverTip.hidden = true; document.body.append(hoverTip);
@@ -1464,17 +1470,18 @@ function setTool(t) {
   }
   if (editId != null && !(t === 'pull' || t === 'line')) { if (t === 'select') { exitEdit(); return; } exitEdit(); }
   cancelAction(); tool = t; rep = null; lastCornerT = null; handlesOn = false;
-  viewEl.className = t === 'rect' || t === 'oval' || t === 'pencil' || t === 'line' ? 't-draw' : t === 'paint' ? 't-paint' : '';
-  glCv.style.cursor = t === 'rect' || t === 'oval' ? 'crosshair' : t === 'pencil' || t === 'line' ? CUR.pen : t === 'paint' ? CUR.paint : '';
+  viewEl.className = t === 'rect' || t === 'oval' || t === 'pencil' || t === 'line' || isLandTool(t) ? 't-draw' : t === 'paint' ? 't-paint' : '';
+  glCv.style.cursor = t === 'rect' || t === 'oval' || isLandTool(t) ? 'crosshair' : t === 'pencil' || t === 'line' ? CUR.pen : t === 'paint' ? CUR.paint : '';
   showTypesPop(t === 'paint');
   syncRail();
-  $('hint').textContent = HINTS[t] || '';
+  $('hint').textContent = isLandTool(t) ? landHint(t) : HINTS[t] || '';
+  if (t !== 'select' && landSel.size) { landSel = new Set(); syncLand(); }
   hideTip(); showVcb(null); invalidate();
 }
-function cancelAction() { const auto = drag && drag.auto; if (drag && (drag.kind === 'pull' || drag.kind === 'edge')) { override.clear(); syncScene(); } if (drag && (drag.kind === 'move' || drag.kind === 'rotate' || drag.kind === 'skew')) { suspend = null; clearXf(); syncScene(); if (drag.placing) removePlaced(drag); } drag = null; draw = null; lnState = null; snapNow = null; hlPiece = -1; edgeHover = null; hideTip(); showVcb(null); invalidate(); if (auto && editId != null) exitEdit(); }
+function cancelAction() { const auto = drag && drag.auto; if (drag && (drag.kind === 'pull' || drag.kind === 'edge')) { override.clear(); syncScene(); } if (drag && (drag.kind === 'move' || drag.kind === 'rotate' || drag.kind === 'skew')) { suspend = null; clearXf(); syncScene(); if (drag.placing) removePlaced(drag); } if (drag && drag.kind === 'land') { land = drag.orig; syncLand(); } drag = null; draw = null; landDraw = null; landBuf = ''; lnState = null; snapNow = null; hlPiece = -1; edgeHover = null; hideTip(); showVcb(null); invalidate(); if (auto && editId != null) exitEdit(); }
 function enterEdit(id) {
   const S = byId(id); if (!S) return;
-  cancelAction(); editId = id; sel = new Set([id]); tool = 'pull'; viewEl.className = '';
+  cancelAction(); editId = id; sel = new Set([id]); landSel = new Set(); syncLand(); tool = 'pull'; viewEl.className = '';
   $('editBar').hidden = false; $('editName').textContent = S.name === '-' ? 'space' : S.name; glCv.style.cursor = ''; showTypesPop(false);
   $('hint').textContent = HINTS.pull; syncRail(); syncScene(); schedulePanel(); invalidate();
 }
@@ -1867,13 +1874,16 @@ function repeatCopies(n) {
   settle(made); sel = new Set([...r.ids, ...made]); refresh(); status(`${n} cop${n === 1 ? 'y' : 'ies'} made in the same direction.`);
 }
 function copySel() {
-  const ids = [...sel].filter(byId); if (!ids.length) return false;
-  clip = {spaces: JSON.parse(JSON.stringify(ids.map(id => { const S = byId(id); return {id: S.id, name: S.name, color: S.color, alpha: S.alpha, faces: S.faces, cuts: S.cuts}; }))), rel: rel.filter(([a, b]) => ids.includes(a) && ids.includes(b))};
+  const ids = [...sel].filter(byId); if (!ids.length && !landSel.size) return false;
+  clip = {spaces: JSON.parse(JSON.stringify(ids.map(id => { const S = byId(id); return {id: S.id, name: S.name, color: S.color, alpha: S.alpha, faces: S.faces, cuts: S.cuts}; }))), rel: rel.filter(([a, b]) => ids.includes(a) && ids.includes(b)), land: JSON.parse(JSON.stringify(land.filter(l => landSel.has(l.id))))};
   return true;
 }
 function paste(follow = true, base = null) {
   if (!clip) return;
   const prev = snapshot(), map = new Map(), made = [];
+  const lnew = (clip.land || []).map(c => shiftLand(JSON.parse(JSON.stringify(c)), 2, -2)); for (const L of lnew) { L.id = nextId++; land.push(L); }
+  landSel = new Set(lnew.map(L => L.id));
+  if (!clip.spaces.length) { sel = new Set(); setTool('select'); landSel = new Set(lnew.map(L => L.id)); undoStack.push(prev); redoStack.length = 0; refresh(); updateUndo(); return; }
   for (const c of clip.spaces) { const S = newSpace(JSON.parse(JSON.stringify(c.faces)), copyName(c.name), c.color, {alpha: c.alpha, cuts: JSON.parse(JSON.stringify(c.cuts))}); map.set(c.id, S.id); made.push(S.id); }
   for (const [a, b] of clip.rel) rel.push([map.get(a), map.get(b)]);
   sel = new Set(made); setTool('select'); refresh();
@@ -1926,10 +1936,10 @@ function subtractSel() {
   status('Subtracted: the first space is cut out of the second. Ctrl+Z brings it back.');
 }
 function deleteSel() {
-  const ids = [...sel].filter(byId); if (!ids.length) return;
-  pushUndo(); spaces = spaces.filter(s => !ids.includes(s.id)); rel = rel.filter(([a, b]) => !ids.includes(a) && !ids.includes(b));
+  const ids = [...sel].filter(byId), nl = landSel.size; if (!ids.length && !nl) return;
+  pushUndo(); land = land.filter(l => !landSel.has(l.id)); landSel = new Set(); spaces = spaces.filter(s => !ids.includes(s.id)); rel = rel.filter(([a, b]) => !ids.includes(a) && !ids.includes(b));
   sel = new Set(); if (editId != null && !byId(editId)) exitEdit(); refresh();
-  status(ids.length === 1 ? 'Space deleted. Ctrl+Z brings it back.' : `${ids.length} spaces deleted. Ctrl+Z brings them back.`);
+  status(nl ? `${ids.length + nl} object${ids.length + nl === 1 ? '' : 's'} deleted. Ctrl+Z brings them back.` : ids.length === 1 ? 'Space deleted. Ctrl+Z brings it back.' : `${ids.length} spaces deleted. Ctrl+Z brings them back.`);
 }
 
 // ---------- rotate ----------
@@ -2348,6 +2358,7 @@ glCv.addEventListener('pointerdown', e => {
   if (drag && drag.placing) { finishMove(); return; }
   setRay(e); if (rep) { rep = null; showVcb(null); } lastCornerT = null;
   if (tool === 'rect' || tool === 'oval' || tool === 'pencil') { drawClick(e); return; }
+  if (isLandTool(tool)) { landClick(e); return; }
   if (tool === 'line') { lineClick(e); return; }
   if (tool === 'paint') { const h = pickSpaces(spaces.map(s => s.id)); if (h) paintSpaces(sel.has(h.id) && sel.size > 1 ? [...sel] : [h.id], paintColor); return; }
   if (tool === 'rotate') { if (!startRotate(e)) { const h = pickSpaces(spaces.map(s => s.id)); if (h) selectOnly(h.id, e); else if (!e.shiftKey) { sel = new Set(); schedulePanel(); } syncScene(); invalidate(); } else capture(e); return; }
@@ -2367,13 +2378,16 @@ glCv.addEventListener('pointerdown', e => {
     if (copySel()) { cornerHover = null; paste(true, cn.p); } return;
   }
   if (cn) {
+    if (!(e.shiftKey || e.ctrlKey || e.metaKey)) clearLandSel();
     if (e.shiftKey || e.ctrlKey || e.metaKey) { sel.has(cn.id) ? sel.delete(cn.id) : sel.add(cn.id); } else if (!sel.has(cn.id)) sel = new Set([cn.id]);
     schedulePanel(); syncScene();
     if (sel.has(cn.id)) { startMove(e, {point: cn.p, corner: true}, null); capture(e); }
     invalidate(); return;
   }
   // push / pull and edge moves are only offered once a space is open for editing (double-click it)
-  const h = pickSpaces(spaces.map(s => s.id));
+  const h = pickSpaces(spaces.map(s => s.id)), lh = pickLand();
+  if (lh && (!h || lh.dist < h.dist + 0.05)) { landDown(e, lh); capture(e); return; }
+  if (!(e.shiftKey || e.ctrlKey || e.metaKey)) clearLandSel();
   if (h) {
     if (e.shiftKey || e.ctrlKey || e.metaKey) { if (sel.has(h.id)) sel.delete(h.id); else sel.add(h.id); }
     else if (!sel.has(h.id)) sel = new Set([h.id]);
@@ -2391,6 +2405,7 @@ function selectOnly(id, e) { if (e.shiftKey || e.ctrlKey) { sel.has(id) ? sel.de
 glCv.addEventListener('pointermove', e => {
   setRay(e);
   if (drag && drag.kind === 'move') return moveMove(e);
+  if (drag && drag.kind === 'land') return landDragMove(e);
   if (drag && drag.kind === 'rotate') return rotMove(e);
   if (drag && drag.kind === 'skew') return skewMove(e);
   if (drag && drag.kind === 'pull') return pullMove(e);
@@ -2398,6 +2413,7 @@ glCv.addEventListener('pointermove', e => {
   if (boxSel) { boxSel.x1 = lastPx.x; boxSel.y1 = lastPx.y; invalidate(); return; }
   if (tool === 'rect' || tool === 'oval' || tool === 'pencil') return drawMove(e);
   if (tool === 'line') return lineMove(e);
+  if (isLandTool(tool)) return landMove(e);
   if (tool === 'pull') {
     const ed = edgeAt(editObj(), lastPx.x, lastPx.y), h = ed ? null : pieceAt(e), pi = h ? h.pi : -1;
     edgeHover = ed; if (pi !== hlPiece) showHighlight(pi); invalidate();
@@ -2414,6 +2430,8 @@ glCv.addEventListener('pointermove', e => {
     if ((cn && cn.p.join()) !== (cornerHover && cornerHover.p.join())) { cornerHover = cn; invalidate(); }
     const h = pickSpaces(spaces.map(s => s.id)), id = h ? h.id : cn ? cn.id : null;
     if (id !== hoverId) { hoverId = id; syncScene(); invalidate(); }
+    const lh = tool === 'select' && !cn ? pickLand() : null;
+    if (lh && (!h || lh.dist < h.dist + 0.05)) { glCv.style.cursor = 'move'; showTip(`${LAND[lh.L.type].name}: drag to move it`, lastPx.x, lastPx.y); return; }
     // the selected space: an edge near the pointer moves, a face pushes and pulls
     let ed = null, fpi = -1; const one = null;
     if (one != null && h && h.id === one) fpi = h.piece;
@@ -2426,6 +2444,7 @@ glCv.addEventListener('pointermove', e => {
 glCv.addEventListener('pointerup', e => {
   try { glCv.releasePointerCapture(e.pointerId); } catch (err) { /* not captured */ }
   if (drag && drag.kind === 'move' && !drag.placing) { finishMove(); return; }
+  if (drag && drag.kind === 'land') { finishLandDrag(); return; }
   if (drag && drag.kind === 'rotate') { finishRotate(); return; }
   if (drag && drag.kind === 'skew') { finishSkew(); return; }
   if (drag && drag.kind === 'edge') { finishEdge(true); return; }
@@ -2444,12 +2463,15 @@ glCv.addEventListener('pointerup', e => {
         if (crossing ? pts.some(inside) : pts.every(inside)) hit.push(S.id);
       }
       sel = new Set(e.shiftKey ? [...sel, ...hit] : hit); schedulePanel(); syncScene();
+      const lhit = land.filter(L => { const b = landBox(L), pts = [b.lo, b.hi, [b.lo[0], b.hi[1], b.lo[2]], [b.hi[0], b.lo[1], b.lo[2]]].map(p => proj(p)), inside = q => q[0] >= l && q[0] <= r && q[1] >= t && q[1] <= bt; return crossing ? pts.some(inside) : pts.every(inside); }).map(L => L.id);
+      landSel = new Set(e.shiftKey ? [...landSel, ...lhit] : lhit); syncLand(); syncRail();
     }
     invalidate();
   }
 });
 glCv.addEventListener('pointerleave', () => { cornerHover = null; lastCornerT = null; edgeHover = null; if (!drag) { hideTip(); if (hoverId != null) { hoverId = null; syncScene(); invalidate(); } } });
 glCv.addEventListener('dblclick', e => {
+  if (isLandTool(tool)) { if (landDraw) { landDraw.pts.pop(); finishLand(); } return; }
   if (tool === 'pencil' && draw && draw.curve) { if (draw.cpts && draw.cpts.length) commitCurve(); return; }
   if (tool === 'pencil' && draw && draw.pts.length >= 3) { draw.pts.pop(); finishPencil(); return; }
   if (tool !== 'select' && tool !== 'pull') return;
@@ -2504,6 +2526,7 @@ function paintTools() {
   }
   if (drag && drag.kind === 'move' && drag.guides) for (const g of drag.guides) { if (g[0] === g[1]) { const o = gmap.get(drag.ids[0]); dot(g[0], '#0063a3', 6); } }
   paintHandles();
+  paintLand();
   if (tool === 'rotate' && sel.size && !(drag && drag.kind === 'rotate' && false)) {
     const rr = drag && drag.kind === 'rotate' ? drag.rr : rotRing();
     if (rr) {
@@ -2859,7 +2882,7 @@ window.addEventListener('keydown', e => {
     if (k === 'x') { e.preventDefault(); if (copySel()) deleteSel(); return; }
     if (k === 'v') { e.preventDefault(); paste(); return; }
     if (k === 'd') { e.preventDefault(); if (copySel()) paste(); return; }
-    if (k === 'a') { e.preventDefault(); if (editId != null) exitEdit(); sel = new Set(spaces.map(s => s.id)); syncScene(); schedulePanel(); invalidate(); return; }
+    if (k === 'a') { e.preventDefault(); if (editId != null) exitEdit(); landSel = new Set(land.map(l => l.id)); syncLand(); sel = new Set(spaces.map(s => s.id)); syncScene(); schedulePanel(); invalidate(); return; }
     return;
   }
   if (typing()) { if (e.key === 'Escape') document.activeElement.blur(); return; }
@@ -2872,6 +2895,7 @@ window.addEventListener('keydown', e => {
     if (e.key === 'Enter' && rep.buf) { e.preventDefault(); repeatCopies(parseInt(rep.buf, 10)); return; }
     if (e.key === 'Escape') { rep = null; showVcb(null); return; }
   }
+  if (landKey(e)) return;
   const t = bufTarget();
   if (t) {
     const ok = t.kind === 'rect' ? /^[0-9.,;xX*]$/ : t.kind === 'move' && !t.axis ? /^[0-9.,;-]$/ : t.kind === 'pull' ? /^[0-9.,@-]$/ : /^[0-9.,-]$/;
@@ -2892,10 +2916,10 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     if (drag && (drag.kind === 'pull' || drag.kind === 'edge')) { cancelAction(); return; }
-    if (draw || drag || lnState) { if (draw && draw.buf) { draw.buf = ''; showVcb(null); invalidate(); } else cancelAction(); return; }
+    if (draw || drag || lnState || landDraw) { if (draw && draw.buf) { draw.buf = ''; showVcb(null); invalidate(); } else cancelAction(); return; }
     if (editId != null) { exitEdit(); return; }
     if (tool !== 'select') { setTool('select'); return; }
-    sel = new Set(); syncScene(); schedulePanel(); invalidate(); return;
+    sel = new Set(); clearLandSel(); syncScene(); schedulePanel(); invalidate(); return;
   }
   if (drag && drag.kind === 'move' && e.key.startsWith('Arrow')) { e.preventDefault(); lockMoveAxis({ArrowRight: 'x', ArrowLeft: 'y', ArrowUp: 'z', ArrowDown: 'z'}[e.key]); return; }
   if (drag) return;
@@ -2913,11 +2937,12 @@ window.addEventListener('keydown', e => {
   if (key === 't' && editId == null && !e.ctrlKey && !e.metaKey) return toggleXform();
   if (key === 'z' && e.shiftKey) return fitAll();
   if (e.key === 'Backspace' && tool === 'line' && lnState) { e.preventDefault(); if (lnState.pts.length > 1) { lnState.pts.pop(); lnState.cur = null; if (lnState.pts.length === 1 && lnState.sides.length > 1) lnState.pi = null; invalidate(); } else cancelAction(); return; }
-  if (e.key === 'Delete' || e.key === 'Backspace') { if (editId == null) { e.preventDefault(); if (siteSel != null && !sel.size) deleteSiteBuilding(siteSel); else deleteSel(); } return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (editId == null) { e.preventDefault(); if (siteSel != null && !sel.size && !landSel.size) deleteSiteBuilding(siteSel); else deleteSel(); } return; }
   const st = e.shiftKey ? 1 : 0.1, mv = {ArrowLeft: [-st, 0, 0], ArrowRight: [st, 0, 0], ArrowUp: [0, st, 0], ArrowDown: [0, -st, 0], PageUp: [0, 0, st], PageDown: [0, 0, -st]}[e.key];
-  if (mv && sel.size && editId == null) {
+  if (mv && (sel.size || landSel.size) && editId == null) {
     e.preventDefault(); pushUndo(); const ids = [...sel];
     for (const id of ids) { const S = byId(id); S.faces = moveFaces(S.faces, mv); S.cuts = S.cuts.map(c => c.map(p => snapV(add3(p, mv)))); touch(S); }
+    for (const L of land) if (landSel.has(L.id)) { shiftLand(L, mv[0], mv[1]); L.z = r6(L.z + mv[2]); }
     settle(ids); refresh();
   }
 });
@@ -2951,9 +2976,9 @@ function multiplyVertical(n, step) {
 let docFile = '', docHandle = null;
 let concepts = [], active = null, conceptSeq = 0, conceptBusy = false;
 const FORMAT = 'SketchUp 3D Planner';
-const blankSnap = () => JSON.stringify({spaces: [], rel: [], rooms: [], nextId: 1, types: {}, site: {loc: 'none', mode: '3d', labels: true, rot: 0, at: [0, 0], style: 'white', map: true, hidden: [], colors: {}}});
+const blankSnap = () => JSON.stringify({spaces: [], land: [], rel: [], rooms: [], nextId: 1, types: {}, site: {loc: 'none', mode: '3d', labels: true, rot: 0, at: [0, 0], style: 'white', map: true, hidden: [], colors: {}}});
 const uniqueName = (base, skip) => { const taken = new Set(concepts.filter(c => c !== skip).map(c => c.name)); let n = base; for (let k = 2; taken.has(n); k++) n = `${base} (${k})`; return n; };
-function liveStats() { let area = 0; for (const S of spaces) area += statsOf(S).gross; return {spaces: spaces.length, floors: floorGroups().length, area}; }
+function liveStats() { let area = 0; for (const S of spaces) area += statsOf(S).gross; return {spaces: spaces.length, floors: floorGroups().length, area, land: land.length}; }
 function saveActive() { if (!active) return; active.st = {snap: snapshot(), undo: undoStack.slice(), redo: redoStack.slice(), docFile}; active.stats = liveStats(); }
 function applyConcept(c) {
   conceptBusy = true; cancelAction(); exitEdit();
@@ -2995,7 +3020,7 @@ const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" s
 const ICON_CHEV = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 const resultsHtml = s => `<div><span>Spaces</span><b>${s.spaces}</b></div><div><span>Floor area</span><b>${s.spaces ? da(s.area, 0) : '—'} <small>${uA()}</small></b></div><div><span>Floors</span><b title="Floors: spaces whose bottoms are at the same level">${s.spaces ? s.floors : '—'}</b></div>`;
-const metaText = () => `${spaces.length} space${spaces.length === 1 ? '' : 's'} · ${docFile || 'not saved yet'}`;
+const metaText = () => `${spaces.length} space${spaces.length === 1 ? '' : 's'}${land.length ? ` · ${land.length} landscape` : ''} · ${docFile || 'not saved yet'}`;
 const cardActs = (c, exp) => `<span class="c-acts"><button class="c-act" data-act="copy" title="Copy this concept" aria-label="Copy concept ${esc(c.name)}">${ICON_COPY}</button><button class="c-act del" data-act="delete" title="Delete this concept" aria-label="Delete concept ${esc(c.name)}">${ICON_TRASH}</button><button class="c-act ${exp ? 'up' : ''}" data-act="toggle" title="${exp ? 'Collapse' : 'Expand'}" aria-expanded="${exp}" aria-label="${exp ? 'Collapse' : 'Expand'} concept ${esc(c.name)}">${ICON_CHEV}</button></span>`;
 function renderConcepts() {
   $('cardTables').append($('secRooms'), $('secAreas')); // keep the two tables out of the way while the cards are rebuilt
@@ -3031,12 +3056,12 @@ function updateCard() {
 }
 function snapThumb() {
   if (!active || conceptBusy || drag) return;
-  if (!spaces.length) { active.thumb = ''; renderConcepts(); return; }
+  if (!hasModel()) { active.thumb = ''; renderConcepts(); return; }
   active.thumb = thumb();
   const img = document.querySelector(`.concept[data-id="${active.id}"] .c-thumb`); if (img) img.src = active.thumb;
 }
 $('addModelBtn').addEventListener('click', () => {
-  if (active && !spaces.length) { status('This concept is still empty: draw its spaces.'); return; }
+  if (active && !hasModel()) { status('This concept is still empty: draw its spaces.'); return; }
   addConcept(`Concept ${conceptSeq + 1}`); status('New concept: draw its spaces with the rectangle or pencil tool.');
 });
 
@@ -3044,7 +3069,7 @@ $('addModelBtn').addEventListener('click', () => {
 const modelData = () => ({format: FORMAT, version: 1, saved: new Date().toISOString(), name: active ? active.name : programName, model: JSON.parse(snapshot()), settings: {...opt}});
 function downloadBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 async function saveFile(as = false) {
-  if (!spaces.length) return status('Nothing to save yet.', true);
+  if (!hasModel()) return status('Nothing to save yet.', true);
   const blob = new Blob([JSON.stringify(modelData())], {type: 'application/json'}), name = (docFile || programName.replace(/[\\/:*?"<>|]+/g, '_') + '.3dp').replace(/(\.3dp)?$/i, '.3dp');
   if (!as && docHandle) { try { const ws = await docHandle.createWritable(); await ws.write(blob); await ws.close(); return status(`Saved ${docHandle.name}.`); } catch (e) { console.warn(e); } }
   if (window.showSaveFilePicker) {
@@ -3058,7 +3083,7 @@ function loadModel(text, fileName) {
   if (!data || data.format !== FORMAT || !data.model || !Array.isArray(data.model.spaces)) return status('This is not a 3D Planner model.', true);
   Object.assign(opt, data.settings || {}); delete opt.mode; if (opt.area !== 'usable') opt.area = 'total'; syncSettings();
   const name = data.name || (fileName || 'Concept').replace(/\.3dp$/i, ''), snap = JSON.stringify(data.model);
-  if (active && !spaces.length) { active.name = uniqueName(name, active); active.st = {snap, undo: [], redo: [], docFile: ''}; applyConcept(active); renderConcepts(); } else addConcept(name, snap);
+  if (active && !hasModel()) { active.name = uniqueName(name, active); active.st = {snap, undo: [], redo: [], docFile: ''}; applyConcept(active); renderConcepts(); } else addConcept(name, snap);
   return true;
 }
 async function openFile() {
@@ -3162,7 +3187,7 @@ async function hubPublish() {
   if (!AH.inHub || conceptBusy || drag) return;
   for (const c of concepts) {
     const live = c === active, snap = live ? snapshot() : c.st.snap, st = live ? liveStats() : c.stats;
-    if (!st || !st.spaces) continue;
+    if (!st || (!st.spaces && !st.land)) continue;
     const sig = snap + '|' + c.name + '|' + (c.thumb || '').length;
     if (c.pubSig === sig) continue; c.pubSig = sig;
     c.hubId ||= AH.uid('m-');
@@ -3179,14 +3204,14 @@ if (AH.inHub) {
   AH.onStore(async store => {
     if (restored) return; restored = true;
     const list = (store.models || []).filter(m => m.source === '3D Planner').sort((a, b) => a.updated - b.updated);
-    if (!list.length || spaces.length) return;
+    if (!list.length || hasModel()) return;
     let first = null, n = 0;
     for (const rec of list) {
       let d; try { d = await AH.ask('getModel', {id: rec.id}); } catch (e) { continue; }
       let data; try { data = JSON.parse(d.model.ssp); } catch (e) { continue; }
       if (!data?.model?.spaces) continue;
-      if (active && !spaces.length && !first) { concepts = concepts.filter(c => c !== active); active = null; }
-      const c = makeConcept(rec.name, JSON.stringify(data.model), {hubId: rec.id, thumb: rec.thumb || '', stats: {spaces: rec.stats?.spaces || data.model.spaces.length, floors: rec.stats?.floors || 0, area: rec.stats?.area || 0}, expanded: false});
+      if (active && !hasModel() && !first) { concepts = concepts.filter(c => c !== active); active = null; }
+      const c = makeConcept(rec.name, JSON.stringify(data.model), {hubId: rec.id, thumb: rec.thumb || '', stats: {spaces: rec.stats?.spaces || data.model.spaces.length, floors: rec.stats?.floors || 0, area: rec.stats?.area || 0, land: data.model.land?.length || 0}, expanded: false});
       c.name = rec.name; concepts.push(c); first ||= c; n++;
     }
     if (first) { activateConcept(first, true); status(`Opened ${n} concept${n === 1 ? '' : 's'} from the project.`); }
@@ -3196,6 +3221,190 @@ if (AH.inHub) {
 
 
 // =====================================================================================================================
+// LANDSCAPE: trees, bushes, hedges, ponds, lawns and rocks. They are not spaces: no areas, types, union or IFC.
+// Trees, conifers, bushes and rocks are placed by a click (x, y, z, s = width). Ponds, lawns and hedges follow clicked points.
+// =====================================================================================================================
+const LAND = {
+  tree: {name: 'Tree', s: 4.5}, conifer: {name: 'Conifer', s: 3}, bush: {name: 'Bush', s: 1.2}, rock: {name: 'Rock', s: 1},
+  hedge: {name: 'Hedge', s: 0.7, line: true}, pond: {name: 'Pond', area: true}, lawn: {name: 'Lawn', area: true},
+};
+const HEDGE_H = 1.1;
+const landSize = {}; // the width last typed for each kind
+let landDraw = null, landBuf = '', landCur = null;
+const isLandTool = t => typeof t === 'string' && t.startsWith('l-');
+const landKind = () => tool.slice(2);
+const landWidth = k => landSize[k] || LAND[k].s;
+const landHint = t => { const k = t.slice(2), d = LAND[k]; return d.area ? `${d.name}: click the corners of its outline. Click the first point, double-click or press Enter to finish. Backspace takes the last point back, Esc cancels.` : d.line ? 'Hedge: click the points of its line. Double-click or press Enter to finish. Type a width and press Enter to change it.' : `${d.name}: click to place it. Type a width (now ${dl(landWidth(k), 2)} ${uL()}) and press Enter to change it. Esc ends.`; };
+
+const landRoot = new THREE.Group(); scene.add(landRoot);
+const lmap = new Map(); // id → {group, key}
+function landPart(g, geo, color, x, y, z, sx = 1, sy = sx, sz = sx) {
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color, flatShading: true, side: THREE.DoubleSide}));
+  m.position.set(x, y, z); m.scale.set(sx, sy, sz); g.add(m); return m;
+}
+const upright = geo => geo.rotateX(Math.PI / 2); // three builds cylinders and cones along y; here z is up
+function makeLand(L) {
+  const g = new THREE.Group(), k = L.type;
+  if (k === 'tree') { // in units of the crown's width
+    landPart(g, upright(new THREE.CylinderGeometry(0.035, 0.055, 0.55, 7)), 0x8a6a4a, 0, 0, 0.275);
+    const c = new THREE.IcosahedronGeometry(0.5, 1);
+    landPart(g, c, 0x6fa85a, 0, 0, 0.8, 0.85); landPart(g, c.clone(), 0x7fb866, 0.2, 0.08, 0.7, 0.6); landPart(g, c.clone(), 0x639c50, -0.18, -0.1, 0.72, 0.62);
+  } else if (k === 'conifer') {
+    landPart(g, upright(new THREE.CylinderGeometry(0.05, 0.07, 0.3, 7)), 0x7a5a3c, 0, 0, 0.15);
+    [[0.5, 0.8, 0.62], [0.4, 0.75, 1.0], [0.28, 0.7, 1.36]].forEach(([r, h, z]) => landPart(g, upright(new THREE.ConeGeometry(r, h, 9)), 0x3f7d4e, 0, 0, z));
+  } else if (k === 'bush') {
+    const c = new THREE.IcosahedronGeometry(0.5, 1);
+    landPart(g, c, 0x76a84f, 0, 0, 0.28, 0.8, 0.8, 0.7); landPart(g, c.clone(), 0x86b85c, 0.22, 0.12, 0.2, 0.55, 0.55, 0.5); landPart(g, c.clone(), 0x679a45, -0.2, -0.14, 0.2, 0.58, 0.58, 0.5);
+  } else if (k === 'rock') {
+    landPart(g, new THREE.DodecahedronGeometry(0.5, 0), 0x9a9ea8, 0, 0, 0.18, 1, 0.8, 0.55);
+  } else if (k === 'hedge') {
+    const w = L.s;
+    for (let i = 1; i < L.pts.length; i++) {
+      const a = L.pts[i - 1], b = L.pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const m = landPart(g, new THREE.BoxGeometry(len + w * 0.6, w, HEDGE_H), 0x5d8f48, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, HEDGE_H / 2);
+      m.rotation.z = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    }
+  } else { // pond and lawn: a flat shape just above what it lies on
+    const pond = k === 'pond', shape = new THREE.Shape(L.pts.map(p => new THREE.Vector2(p[0], p[1])));
+    landPart(g, new THREE.ShapeGeometry(shape), pond ? 0x6fbfe6 : 0x9fcf7c, 0, 0, pond ? 0.05 : 0.025);
+    const rim = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(L.pts.map(p => new THREE.Vector3(p[0], p[1], pond ? 0.06 : 0.035))), new THREE.LineBasicMaterial({color: pond ? 0x2b6f9e : 0x5f8f45}));
+    rim.raycast = () => {}; g.add(rim);
+  }
+  return g;
+}
+function syncLand() {
+  const live = new Set(land.map(l => l.id));
+  const drop = o => { landRoot.remove(o.group); o.group.traverse(c => { c.geometry?.dispose(); c.material?.dispose?.(); }); };
+  for (const [id, o] of lmap) if (!live.has(id)) { drop(o); lmap.delete(id); }
+  for (const L of land) {
+    const key = L.type + '|' + (L.pts ? JSON.stringify(L.pts) + '|' + L.s : '');
+    let o = lmap.get(L.id);
+    if (o && o.key !== key) { drop(o); o = null; }
+    if (!o) { o = {group: makeLand(L), key}; o.group.userData.lid = L.id; lmap.set(L.id, o); landRoot.add(o.group); }
+    if (L.pts) o.group.position.set(0, 0, L.z); else { o.group.position.set(L.x, L.y, L.z); o.group.scale.setScalar(L.s); o.group.rotation.z = L.a || 0; }
+    const on = landSel.has(L.id);
+    o.group.traverse(c => { if (c.isMesh) c.material.emissive.set(on ? 0x0b4a78 : 0x000000); });
+  }
+  $('empty').hidden = hasModel(); invalidate();
+}
+function clearLandSel() { if (!landSel.size) return; landSel = new Set(); syncLand(); syncRail(); }
+function landBox(L) {
+  if (L.pts) { const xs = L.pts.map(p => p[0]), ys = L.pts.map(p => p[1]), m = L.type === 'hedge' ? L.s / 2 : 0; return {lo: [Math.min(...xs) - m, Math.min(...ys) - m, L.z], hi: [Math.max(...xs) + m, Math.max(...ys) + m, L.z + (L.type === 'hedge' ? HEDGE_H : 0.1)]}; }
+  const h = {tree: 1.25, conifer: 1.75, bush: 0.65, rock: 0.4}[L.type] * L.s, r = L.s / 2;
+  return {lo: [L.x - r, L.y - r, L.z], hi: [L.x + r, L.y + r, L.z + h]};
+}
+function shiftLand(L, dx, dy) { if (L.pts) L.pts = L.pts.map(p => [r6(p[0] + dx), r6(p[1] + dy)]); else { L.x = r6(L.x + dx); L.y = r6(L.y + dy); } return L; }
+function pickLand() {
+  const hit = raycaster.intersectObjects(landRoot.children, true)[0]; if (!hit) return null;
+  let o = hit.object; while (o && o.userData.lid == null) o = o.parent;
+  const L = o && land.find(l => l.id === o.userData.lid);
+  return L ? {L, dist: hit.distance, point: hit.point.toArray()} : null;
+}
+
+// ---------- placing ----------
+function landSnap(e) {
+  const zp = landDraw ? landDraw.zp : drawPlane(e).z, last = landDraw && landDraw.pts[landDraw.pts.length - 1];
+  const s = drawSnap(e, zp, last ? [last[0], last[1], zp] : null, null, null);
+  return s ? {p: s.p, zp, label: s.label} : null;
+}
+function addLand(L) { pushUndo(); L.id = nextId++; land.push(L); refresh(); }
+function landClick(e) {
+  const s = landSnap(e); if (!s) return;
+  const k = landKind(), d = LAND[k];
+  if (!d.area && !d.line) { addLand({type: k, x: r6(s.p[0]), y: r6(s.p[1]), z: r6(s.p[2] ?? s.zp), s: landWidth(k), a: r6(Math.random() * 2 * Math.PI)}); return; }
+  const p = [r6(s.p[0]), r6(s.p[1])];
+  if (!landDraw) { landDraw = {kind: k, pts: [p], zp: s.zp}; landCur = p; invalidate(); return; }
+  const f = proj([landDraw.pts[0][0], landDraw.pts[0][1], landDraw.zp]);
+  if (d.area && landDraw.pts.length >= 3 && Math.hypot(f[0] - lastPx.x, f[1] - lastPx.y) < 12) return finishLand();
+  const last = landDraw.pts[landDraw.pts.length - 1];
+  if (Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.05) landDraw.pts.push(p);
+  invalidate();
+}
+function landMove(e) {
+  const s = landSnap(e); landCur = s ? [s.p[0], s.p[1], s.zp] : null;
+  if (s && s.label) showTip(s.label, lastPx.x, lastPx.y); else hideTip();
+  invalidate();
+}
+function finishLand() {
+  if (!landDraw) return;
+  const {kind, pts, zp} = landDraw, d = LAND[kind];
+  if (pts.length < (d.area ? 3 : 2)) { status(d.area ? 'A shape needs at least three corners.' : 'A hedge needs at least two points.', true); return; }
+  if (d.area && (selfCross(pts) || Math.abs(area2(pts)) < 0.01)) { status('The shape crosses itself. Take points back with Backspace.', true); return; }
+  landDraw = null; addLand({type: kind, pts, z: r6(zp), ...(d.line ? {s: landWidth(kind)} : {})});
+}
+// typing while a landscape tool is on, or with landscape objects selected
+function landKey(e) {
+  if (drag || editId != null) return false;
+  const placing = isLandTool(tool), resizing = !placing && tool === 'select' && landSel.size && !sel.size;
+  if (!placing && !resizing) return false;
+  const sizable = placing ? !LAND[landKind()].area : land.some(L => landSel.has(L.id) && !LAND[L.type].area);
+  if (sizable && /^[0-9.,]$/.test(e.key)) { e.preventDefault(); landBuf += e.key; showVcb('Width', landBuf, true); return true; }
+  if (e.key === 'Backspace' && landBuf) { e.preventDefault(); landBuf = landBuf.slice(0, -1); landBuf ? showVcb('Width', landBuf, true) : showVcb(null); return true; }
+  if (e.key === 'Backspace' && landDraw) { e.preventDefault(); landDraw.pts.pop(); if (!landDraw.pts.length) landDraw = null; invalidate(); return true; }
+  if (e.key === 'Escape' && landBuf) { landBuf = ''; showVcb(null); return true; }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (!landBuf) { finishLand(); return true; }
+    const w = typedLen(landBuf); landBuf = ''; showVcb(null);
+    if (!(w > 0.05 && w <= 200)) { status('That width is out of range.', true); return true; }
+    if (placing) { landSize[landKind()] = w; $('hint').textContent = landHint(tool); }
+    else { pushUndo(); for (const L of land) if (landSel.has(L.id) && !LAND[L.type].area) L.s = w; refresh(); }
+    return true;
+  }
+  return false;
+}
+
+// ---------- selecting and moving ----------
+function landDown(e, hit) {
+  const id = hit.L.id;
+  if (e.shiftKey || e.ctrlKey || e.metaKey) { landSel.has(id) ? landSel.delete(id) : landSel.add(id); }
+  else { sel = new Set(); if (!landSel.has(id)) landSel = new Set([id]); }
+  siteSel = null; restyleSite(); schedulePanel(); syncScene(); syncLand(); syncRail();
+  if (!landSel.has(id)) return;
+  const z = hit.L.z, p = planeHit(setRay(e), z) || hit.point;
+  drag = {kind: 'land', z, start: p, orig: JSON.parse(JSON.stringify(land)), prev: snapshot(), moved: false, x0: lastPx.x, y0: lastPx.y};
+}
+function landDragMove(e) {
+  if (!drag.moved && Math.hypot(lastPx.x - drag.x0, lastPx.y - drag.y0) < 4) return;
+  const p = planeHit(raycaster.ray, drag.z); if (!p) return;
+  const q = v => opt.snap > 0 ? Math.round(v / opt.snap) * opt.snap : v, dx = q(p[0] - drag.start[0]), dy = q(p[1] - drag.start[1]);
+  drag.moved = true;
+  land = drag.orig.map(L => landSel.has(L.id) ? shiftLand({...L}, dx, dy) : L);
+  syncLand(); showTip(`${dl(Math.hypot(dx, dy), 2)} ${uL()}`, lastPx.x, lastPx.y);
+}
+function finishLandDrag() { const d = drag; drag = null; hideTip(); if (d.moved) { pushUndo(d.prev); refresh(); } }
+
+// ---------- drawing on the overlay and in 2D ----------
+function paintLand() {
+  if (!isLandTool(tool)) return;
+  const k = landKind(), d = LAND[k];
+  if (landDraw) {
+    const z = landDraw.zp, pts = landDraw.pts.map(p => [p[0], p[1], z]), all = landCur ? [...pts, landCur] : pts;
+    pathPts(all, false, d.area ? 'rgba(0,99,163,.16)' : null, '#0063a3', 2);
+    for (const p of pts) dot(p, '#0063a3', 4);
+  } else if (landCur && !d.area && !d.line) { // the width of what the click would place
+    const r = landWidth(k) / 2;
+    pathPts(Array.from({length: 40}, (_, i) => { const t = i / 40 * 2 * Math.PI; return [landCur[0] + r * Math.cos(t), landCur[1] + r * Math.sin(t), landCur[2]]; }), true, 'rgba(0,99,163,.14)', '#0063a3', 1.5);
+  }
+  if (landCur) dot(landCur, '#0063a3', 4);
+}
+function paintLand2(g) {
+  const fill = {tree: 'rgba(111,168,90,.35)', conifer: 'rgba(63,125,78,.4)', bush: 'rgba(118,168,79,.45)', rock: 'rgba(154,158,168,.55)', pond: 'rgba(111,191,230,.55)', lawn: 'rgba(159,207,124,.4)'};
+  x2.save(); x2.lineWidth = 1.2; x2.strokeStyle = '#5f7d52';
+  for (const L of land) {
+    if (!near2(L.z, g.z)) continue;
+    x2.beginPath();
+    if (L.pts) {
+      L.pts.forEach((p, i) => { const q = w2s(p); i ? x2.lineTo(q[0], q[1]) : x2.moveTo(q[0], q[1]); });
+      if (L.type === 'hedge') { x2.save(); x2.lineWidth = Math.max(2, L.s * v2.s); x2.strokeStyle = 'rgba(93,143,72,.7)'; x2.stroke(); x2.restore(); continue; }
+      x2.closePath();
+    } else { const q = w2s([L.x, L.y]); x2.arc(q[0], q[1], Math.max(2, L.s / 2 * v2.s), 0, 7); }
+    x2.fillStyle = fill[L.type]; x2.fill(); x2.stroke();
+  }
+  x2.restore();
+}
+
+// =====================================================================================================================
 // START
 // =====================================================================================================================
 $('undoBtn').onclick = undo; $('redoBtn').onclick = redo;
@@ -3203,7 +3412,7 @@ $('vIso').onclick = () => viewTo('iso'); $('vTop').onclick = () => viewTo('top')
 $('vFit').onclick = () => { if (v2.on) { fit2(); render2(); } else fitAll(); }; $('vProj').onclick = () => setParallel(!parallel);
 buildRail(); syncSettings(); setTool('select'); resize();
 clearCanvas();
-window.addEventListener('beforeunload', e => { if (spaces.length && !AH.inHub && undoStack.length) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (hasModel() && !AH.inHub && undoStack.length) { e.preventDefault(); e.returnValue = ''; } });
 // test hooks
 // =====================================================================================================================
 // 2D: CARVING INTERIOR SPACES
@@ -3330,6 +3539,7 @@ function render2() {
     if (bx1 - bx0 < tw + 24 || by1 - by0 < 3 * lh + 18 || ba * v2.s * v2.s < 0.55 * (bx1 - bx0) * (by1 - by0)) continue;
     lines.forEach((l, n) => { x2.fillStyle = l[1]; x2.font = (l[2] ? l[2] + ' ' : '') + fz.replace(/^(?:\w+\s)*(?=\d)/, ''); x2.fillText(l[0], q[0], y0 + n * lh); }); x2.font = fz; x2.fillStyle = '#252a2e';
   }
+  paintLand2(g);
   // the rooms of the floor below, as a guide
   { const bs = belowShapes(g); if (bs.length) {
     x2.save(); x2.setLineDash([7, 4]); x2.lineWidth = 1.6;
@@ -3693,7 +3903,7 @@ function setMode(m) {
   if (on === v2.on) return;
   if (on && !spaces.length) { status('Draw the massing in 3D first: the rooms are carved out of its floors.', true); return; }
   cancelAction(); exitEdit(); closePops(); showTypesPop(false);
-  v2.on = on; viewEl.classList.toggle('v2on', on); c2.hidden = !on;
+  clearLandSel(); v2.on = on; viewEl.classList.toggle('v2on', on); c2.hidden = !on;
   for (const b of $('vmode').children) b.classList.toggle('on', b.dataset.m === m);
   buildRail();
   if (on) { const g = curFloor2(); v2.z = g ? g.z : null; v2.sel = new Set(); v2.draw = null; size2(); fit2(); setTool2('select'); }
@@ -3737,7 +3947,7 @@ $('roomsBox').addEventListener('click', e => { const a = e.target.closest('a[dat
 $('roomsBox').addEventListener('change', e => { const rc = e.target.dataset.rcolor; if (rc != null) { const R = roomById(+rc), key = ck(e.target.value); if (R && ck(R.color) !== key) { pushUndo(); if (key !== WHITE && !(key in types)) types[key] = '-'; R.color = key; pruneTypes(); refresh(); } return; } const id = e.target.dataset.rname; if (id == null) return; const R = roomById(+id); const nm = e.target.value.trim(); if (R && nm !== (R.name || '')) { pushUndo(); R.name = nm; scheduleSave(); render2(); } });
 $('roomsBox').addEventListener('keydown', e => { e.stopPropagation(); if (e.target.matches('input') && e.key === 'Enter') e.target.blur(); });
 
-window.__tp = {rebuildSite, selectSite, deleteSiteBuilding, restoreSite, colorSite, siteBuildingAt, get siteSel() { return siteSel; }, siteSetMap: t => { siteState.mapTex = t; }, ghostOf, labelPoint, toggleXform, get handlesOn() { return handlesOn; }, footprintOf, handleList, startHandle, setSkew, finishSkew, setRotation, finishRotate, skewFaces, snapAngle, fillAt2, emptyAt, startDivide2, finishDivide2, snap2, syncRooms, get rooms() { return rooms; }, v2, setMode, setFloor2, addRoom2, outlineOf, roomShape, handleKey2, toggleCurve, commitCurve, curveClick, bezierPts, popPoint, ovalRing, get draw() { return draw; }, set draw(v) { draw = v; }, finishPencil, drawClickTool: (t) => { tool = t; }, pullSnap, get drag() { return drag; }, splitPieceByPath, pathOk, piecesOf, types: () => types, paintSpaces, setType, typeOfColor, floorGroups, genName, syncRail, railClick, flyPick, typedPull, startPull, finishPull, get areaView() { return areaView; }, set areaView(v) { areaView = v; }, renderAreas, trackCorner, get dimFlash() { return dimFlash; }, get rep() { return rep; }, repeatCopies, setSiteStyle, styleContext, axesLines, cornerAt, visible, edgeAt, get lnState() { return lnState; }, orthoSnap, editObj, lineTarget, get lastPx() { return lastPx; }, get spaces() { return spaces; }, get rel() { return rel; }, get sel() { return sel; }, get site() { return site; }, get concepts() { return concepts; }, get active() { return active; }, siteState, opt, shapeOf, statsOf, addSpaceFromRing, setTool, enterEdit, exitEdit, pushPull, piecesOf, snapshot, loadModel, gmap, proj, camera: () => camera, controls, fitAll, viewTo, refresh, undo, redo, settle, touch, newSpace, solidFromRing, paste, copySel, deleteSel, rebuildSite, loadSite, hubPublish, get tool() { return tool; }, get drag() { return drag; }, get editId() { return editId; }, setParallel, setRotation, finishRotate, addConcept, activateConcept, copyConcept, deleteConcept, buildIfc, cutItems, renderConcepts, snapThumb, thumb, liveStats};
+window.__tp = {get land() { return land; }, get landSel() { return landSel; }, rebuildSite, selectSite, deleteSiteBuilding, restoreSite, colorSite, siteBuildingAt, get siteSel() { return siteSel; }, siteSetMap: t => { siteState.mapTex = t; }, ghostOf, labelPoint, toggleXform, get handlesOn() { return handlesOn; }, footprintOf, handleList, startHandle, setSkew, finishSkew, setRotation, finishRotate, skewFaces, snapAngle, fillAt2, emptyAt, startDivide2, finishDivide2, snap2, syncRooms, get rooms() { return rooms; }, v2, setMode, setFloor2, addRoom2, outlineOf, roomShape, handleKey2, toggleCurve, commitCurve, curveClick, bezierPts, popPoint, ovalRing, get draw() { return draw; }, set draw(v) { draw = v; }, finishPencil, drawClickTool: (t) => { tool = t; }, pullSnap, get drag() { return drag; }, splitPieceByPath, pathOk, piecesOf, types: () => types, paintSpaces, setType, typeOfColor, floorGroups, genName, syncRail, railClick, flyPick, typedPull, startPull, finishPull, get areaView() { return areaView; }, set areaView(v) { areaView = v; }, renderAreas, trackCorner, get dimFlash() { return dimFlash; }, get rep() { return rep; }, repeatCopies, setSiteStyle, styleContext, axesLines, cornerAt, visible, edgeAt, get lnState() { return lnState; }, orthoSnap, editObj, lineTarget, get lastPx() { return lastPx; }, get spaces() { return spaces; }, get rel() { return rel; }, get sel() { return sel; }, get site() { return site; }, get concepts() { return concepts; }, get active() { return active; }, siteState, opt, shapeOf, statsOf, addSpaceFromRing, setTool, enterEdit, exitEdit, pushPull, piecesOf, snapshot, loadModel, gmap, proj, camera: () => camera, controls, fitAll, viewTo, refresh, undo, redo, settle, touch, newSpace, solidFromRing, paste, copySel, deleteSel, rebuildSite, loadSite, hubPublish, get tool() { return tool; }, get drag() { return drag; }, get editId() { return editId; }, setParallel, setRotation, finishRotate, addConcept, activateConcept, copyConcept, deleteConcept, buildIfc, cutItems, renderConcepts, snapThumb, thumb, liveStats};
 
 </script>
 </body>

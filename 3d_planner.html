@@ -799,6 +799,10 @@ let spaces = [];          // {id, name, color, alpha, faces, cuts, ver}
 let land = [];            // landscape objects (not spaces): {id, type, x, y, z, s, a} or {id, type, pts, z, s} for outlines and hedges
 let landSel = new Set();
 const hasModel = () => spaces.length > 0 || land.length > 0;
+// A plain solid (S.solid) is shaped like a space but is not one: no area, floors, rooms or IFC, and it cuts nothing until Subtract is used.
+const realSpaces = () => spaces.filter(S => !S.solid);
+const SOLID_COLOR = '#8e86b5', SOLID_ALPHA = 0.4;
+let solidMode = false;    // the drawing tool that is on makes plain solids
 let rel = [];             // [intruder id, host id]: the host's shape is its own less the intruder's
 let nextId = 1, verSeq = 1;
 let sel = new Set();      // selected space ids
@@ -838,7 +842,7 @@ function pruneTypes() { const used = new Set([...spaces, ...rooms].map(s => ck(s
 
 // ---------- undo ----------
 const undoStack = [], redoStack = [];
-const snapshot = () => JSON.stringify({spaces: spaces.map(s => ({id: s.id, name: s.name, color: s.color, alpha: s.alpha, planned: s.planned, fh: s.fh, faces: s.faces, cuts: s.cuts})), land, rel, nextId, types: {...types}, site: {...site}, rooms: rooms.map(r => ({id: r.id, name: r.name, color: r.color, type: r.type, z: r.z, owner: r.owner, mp: r.mp}))});
+const snapshot = () => JSON.stringify({spaces: spaces.map(s => ({id: s.id, name: s.name, color: s.color, alpha: s.alpha, planned: s.planned, fh: s.fh, solid: s.solid, faces: s.faces, cuts: s.cuts})), land, rel, nextId, types: {...types}, site: {...site}, rooms: rooms.map(r => ({id: r.id, name: r.name, color: r.color, type: r.type, z: r.z, owner: r.owner, mp: r.mp}))});
 function restore(str) {
   const o = JSON.parse(str);
   spaces = o.spaces.map(s => { const S = {...s, ver: 0}; touch(S); return S; });
@@ -1005,11 +1009,11 @@ function settle(ids) {
   for (const id of ids) {
     const M = byId(id); if (!M) continue;
     for (const S of spaces) {
-      if (S === M || overlapVol(M, S) <= OV) continue;
+      if (S === M || S.solid || M.solid || overlapVol(M, S) <= OV) continue;
       if (!rel.some(([a, b]) => (a === M.id && b === S.id) || (a === S.id && b === M.id))) rel.push([M.id, S.id]);
     }
   }
-  rel = rel.filter(([a, b]) => { const A = byId(a), B = byId(b); return A && B && overlapVol(A, B) > OV; });
+  rel = rel.filter(([a, b]) => { const A = byId(a), B = byId(b); return A && B && !A.solid && !B.solid && overlapVol(A, B) > OV; });
 }
 
 // =====================================================================================================================
@@ -1151,7 +1155,7 @@ function makeObj(S) {
 }
 // dashed outlines where one floor of a tall solid meets the next; a one-floor solid has none
 function setFloorLines(o, st) {
-  const pos = st.floorCount > 1 ? st.contours().flat() : [];
+  const pos = !st.solid && st.floorCount > 1 ? st.contours().flat() : [];
   o.floorLines.geometry.dispose();
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.floorLines.geometry = g;
   if (pos.length) o.floorLines.computeLineDistances();
@@ -1184,6 +1188,7 @@ function rebuildGeo(o, d) {
 function styleObj(o, S) {
   const mine = S.id === editId, ghost = editId != null && !mine, a = 1 - (S.alpha ?? opt.alpha);
   const solid = !ghost && a >= 0.999; // transparency 0: the faces are fully opaque, and hide what is behind them
+  o.fill.material.polygonOffsetFactor = o.fill.material.polygonOffsetUnits = S.solid ? -1 : 1; // a plain solid shows over a space where their faces coincide
   o.fill.material.color.set(S.color); o.fill.material.opacity = solid ? 1 : ghost ? a * 0.4 : Math.max(0.03, a);
   if (o.fill.material.transparent === solid) { o.fill.material.transparent = !solid; o.fill.material.depthWrite = solid; o.fill.material.needsUpdate = true; }
   const on = sel.has(S.id) || mine, th = tblHover === S.id;
@@ -1207,7 +1212,7 @@ function syncScene() {
     if (!o) { o = makeObj(S); gmap.set(S.id, o); root.add(o.group); }
     if (o.key !== d.key) { rebuildGeo(o, d); o.key = d.key; if (hlPiece >= 0 && S.id === editId) hlPiece = -1; }
     const fk = fhOf(S) + '|' + opt.area + '|' + d.key;
-    if (o.fkey !== fk) { o.fkey = fk; setFloorLines(o, statsOf(S)); }
+    if (o.fkey !== fk) { o.fkey = fk; setFloorLines(o, S.solid ? {solid: true} : statsOf(S)); }
     styleObj(o, S);
   }
   // the edited space: its corners, and the face under the pointer
@@ -1328,7 +1333,7 @@ function drawOverlay() {
   if (opt.labels) {
     ovc.font = '600 12px "Open Sans","Segoe UI",sans-serif'; ovc.lineWidth = 3.5;
     for (const S of spaces) {
-      if (editId != null && S.id !== editId) continue;
+      if (S.solid || (editId != null && S.id !== editId)) continue;
       const st = statsOf(S), b = st.bb, o = gmap.get(S.id);
       const fpr = footprintOf(S), lp = fpr ? (S._lp && S._lp.ver === S.ver ? S._lp.p : (S._lp = {ver: S.ver, p: labelPoint([fpr.ring])}).p) : [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2];
       const q = proj([lp[0], lp[1], b.lo[2] + 0.05], o ? o.group.matrixWorld : null); // on the floor of the solid, in the middle of its base
@@ -1381,7 +1386,8 @@ const GEAR = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke
 // the buttons on the right: [id, tip, key, picture, [items: tool, tip, key, picture]]
 const RAIL = [
   {k: 'create', name: 'Create spaces', img: 'create', items: [['rect', 'Rectangular space', 'B', 'rectangle_space'], ['oval', 'Oval space: click two opposite corners of its box', 'O', 'oval_space'], ['pencil', 'Draw the shape of a space with the pen', 'N', 'pen']]},
-  {k: 'land', name: 'Landscape: trees, bushes, ponds (not counted as spaces)', img: 'land', items: [['l-tree', 'Tree', '', 'l_tree'], ['l-conifer', 'Conifer', '', 'l_conifer'], ['l-bush', 'Bush', '', 'l_bush'], ['l-hedge', 'Hedge: click the points of its line', '', 'l_hedge'], ['l-pond', 'Pond: click the corners of its outline', '', 'l_pond'], ['l-lawn', 'Lawn: click the corners of its outline', '', 'l_lawn'], ['l-rock', 'Rock', '', 'l_rock']]},
+  {k: 'solid', name: 'Create solids that are not spaces (no floor area): use them to union with or subtract from spaces', img: 'solid', items: [['s:rect', 'Rectangular solid (not a space)', '', 'rectangle_space'], ['s:oval', 'Round or oval solid (not a space)', '', 'oval_space'], ['s:pencil', 'Draw the shape of a solid with the pen (not a space)', '', 'pen']]},
+  {k: 'land', name: 'Landscape: trees, bushes, ponds (not counted as spaces)', img: 'land', items: [['l-tree', 'Tree', '', 'l_tree'], ['l-conifer', 'Conifer', '', 'l_conifer'], ['l-bush', 'Bush', '', 'l_bush'], ['l-hedge', 'Hedge: click the points of its line', '', 'l_hedge'], ['l-pond', 'Pond: click the corners of its outline', '', 'l_pond'], ['l-pond:curve', 'Curved pond: draw its outline as a Bezier curve', '', 'l_curve'], ['l-lawn', 'Lawn: click the corners of its outline', '', 'l_lawn'], ['l-rock', 'Rock', '', 'l_rock']]},
   {k: 'type', name: 'Space types: pick a colour and paint it on space solids to assign their space type', key: 'K', img: 'type', tool: 'paint'},
   {k: 'modify', name: 'Modify spaces', img: 'modify', items: [['del', 'Delete the selected spaces', 'Del', 'delete'], ['rotate', 'Rotate', 'Q', 'rotate'], ['union', 'Union: merge the selected spaces that touch or overlap into one solid', 'U', 'union'], ['subtract', 'Subtract: select the cutting space first, then the space to cut. The overlap is taken out of the second one; the first is used up', 'X', 'subtract'], ['xform', 'Turn and skew: show handles on the base of the selected space', 'T', 'xform']]},
   {k: 'settings', name: 'Settings of this concept', svg: GEAR}];
@@ -1392,7 +1398,7 @@ const RAIL2 = [
   {k: 'settings', name: 'Settings of this concept', svg: GEAR}];
 const curRail = () => v2.on ? RAIL2 : RAIL;
 let flyOpen = null;
-const ICONS = {land: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 3.5 11h2L3 16h10l-2.5-5h2z"/><path d="M8 16v5M2 21h20"/><circle cx="17.5" cy="15.5" r="3.5"/><path d="M17.5 19v2"/></svg>', l_tree: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="6.5"/><path d="M12 12v10M12 16l3-3"/></svg>', l_conifer: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 7 10h2.5L5 17h14l-4.5-7H17zM12 17v5"/></svg>', l_bush: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19a4 4 0 0 1 0-8 4 4 0 0 1 4-5 4.5 4.5 0 0 1 7 1 4 4 0 0 1 4 5 3.5 3.5 0 0 1-1 7z"/><path d="M3 21h18"/></svg>', l_hedge: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0v9H3z"/></svg>', l_pond: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6c4-2 6 1 10 1s5 4 3 7-6 1-9 4-8 1-8-4 1-7 4-8z"/><path d="M8 11q2-1.5 4 0t4 0"/></svg>', l_lawn: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M6 20l-2-7M7 20v-9M8 20l2-7M15 20l-2-8M16 20V9M17 20l3-8"/></svg>', l_rock: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18l3-8 6-4 7 5 2 7z"/><path d="M12 6l-1 7 8-2M11 13l-5-3"/></svg>', xform: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17l3-8h11l-3 8z"/><path d="M4 6a6 6 0 0 1 6-3"/><path d="M10 3 8 1.5M10 3 8.3 5"/></svg>', fill_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M8 9l4 4M8 13l4-4M13 13l3 3" opacity=".8"/><path d="M14 9h4v4"/></svg>', divide: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 15l16-6" stroke-dasharray="3 2"/></svg>', pointer: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg>', subtract: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v7h-5a4 4 0 0 0-4 4v5H4z"/><path d="M15 11a4 4 0 0 0-4 4v0" opacity="0"/><path d="M20 15v5h-5" stroke-dasharray="2 2" opacity=".6"/><path d="M11 20v-5a4 4 0 0 1 4-4h5" stroke-dasharray="2 2" opacity=".6"/></svg>', oval_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg>', union: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10v6h6v10H10v-6H4z"/><path d="M10 10h4v4h-4z" stroke-dasharray="2 2" opacity=".6"/></svg>', rectangle_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 6h0M20 6h0M4 18h0M20 18h0" stroke-width="3.4"/></svg>', pen: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.2L16.2 4.6a1.6 1.6 0 0 1 2.2 0l1 1a1.6 1.6 0 0 1 0 2.2L8.2 19z"/><path d="M14.5 6.3l3.2 3.2M5 15.8l3.2 3.2"/></svg>', create: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke-width="2.2"/></svg>', type: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 15.5l5-2.5 5 2.5v5l-5 2.5-5-2.5z"/><path d="M3.5 15.5l5 2.5 5-2.5M8.5 18v5"/><path d="M12.5 2.5l6 6-4.5 4.5-6-6z"/><path d="M20 11.2c1 1.4 1.6 2.3 1.6 3a1.6 1.6 0 0 1-3.2 0c0-.7.6-1.6 1.6-3z" fill="currentColor"/></svg>', modify: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>', delete: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>', rotate: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5V9h-5.5"/></svg>'};
+const ICONS = {solid: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7v10l8 4 8-4V7z" stroke-dasharray="3 2"/><path d="M4 7l8 4 8-4M12 11v10" stroke-dasharray="3 2"/></svg>', l_curve: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17C1 7 12 2 15 8s9 3 5 10-12 5-15-1z"/><circle cx="5" cy="17" r="2" fill="currentColor"/></svg>', land: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 3.5 11h2L3 16h10l-2.5-5h2z"/><path d="M8 16v5M2 21h20"/><circle cx="17.5" cy="15.5" r="3.5"/><path d="M17.5 19v2"/></svg>', l_tree: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="6.5"/><path d="M12 12v10M12 16l3-3"/></svg>', l_conifer: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 7 10h2.5L5 17h14l-4.5-7H17zM12 17v5"/></svg>', l_bush: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19a4 4 0 0 1 0-8 4 4 0 0 1 4-5 4.5 4.5 0 0 1 7 1 4 4 0 0 1 4 5 3.5 3.5 0 0 1-1 7z"/><path d="M3 21h18"/></svg>', l_hedge: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0 2.2 2.2 0 0 1 4.5 0v9H3z"/></svg>', l_pond: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6c4-2 6 1 10 1s5 4 3 7-6 1-9 4-8 1-8-4 1-7 4-8z"/><path d="M8 11q2-1.5 4 0t4 0"/></svg>', l_lawn: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M6 20l-2-7M7 20v-9M8 20l2-7M15 20l-2-8M16 20V9M17 20l3-8"/></svg>', l_rock: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18l3-8 6-4 7 5 2 7z"/><path d="M12 6l-1 7 8-2M11 13l-5-3"/></svg>', xform: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17l3-8h11l-3 8z"/><path d="M4 6a6 6 0 0 1 6-3"/><path d="M10 3 8 1.5M10 3 8.3 5"/></svg>', fill_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M8 9l4 4M8 13l4-4M13 13l3 3" opacity=".8"/><path d="M14 9h4v4"/></svg>', divide: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 15l16-6" stroke-dasharray="3 2"/></svg>', pointer: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg>', subtract: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v7h-5a4 4 0 0 0-4 4v5H4z"/><path d="M15 11a4 4 0 0 0-4 4v0" opacity="0"/><path d="M20 15v5h-5" stroke-dasharray="2 2" opacity=".6"/><path d="M11 20v-5a4 4 0 0 1 4-4h5" stroke-dasharray="2 2" opacity=".6"/></svg>', oval_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg>', union: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10v6h6v10H10v-6H4z"/><path d="M10 10h4v4h-4z" stroke-dasharray="2 2" opacity=".6"/></svg>', rectangle_space: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 6h0M20 6h0M4 18h0M20 18h0" stroke-width="3.4"/></svg>', pen: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.2L16.2 4.6a1.6 1.6 0 0 1 2.2 0l1 1a1.6 1.6 0 0 1 0 2.2L8.2 19z"/><path d="M14.5 6.3l3.2 3.2M5 15.8l3.2 3.2"/></svg>', create: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke-width="2.2"/></svg>', type: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 15.5l5-2.5 5 2.5v5l-5 2.5-5-2.5z"/><path d="M3.5 15.5l5 2.5 5-2.5M8.5 18v5"/><path d="M12.5 2.5l6 6-4.5 4.5-6-6z"/><path d="M20 11.2c1 1.4 1.6 2.3 1.6 3a1.6 1.6 0 0 1-3.2 0c0-.7.6-1.6 1.6-3z" fill="currentColor"/></svg>', modify: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>', delete: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>', rotate: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5V9h-5.5"/></svg>'};
 function buildRail() {
   $('rail').innerHTML = `<div class="grp">${curRail().map(m => `<button class="tool" data-m="${m.k}" data-tip="${esc(m.name)}" ${m.key ? `data-key="${m.key}"` : ''} aria-label="${esc(m.name)}">${m.svg || ICONS[m.img]}</button>`).join('')}</div>`;
   for (const b of $('rail').querySelectorAll('button')) b.onclick = e => { e.stopPropagation(); railClick(b.dataset.m); };
@@ -1431,17 +1437,21 @@ function flyPick(it) {
   if (it === 'subtract') { subtractSel(); return; }
   if (it === 'xform') { toggleXform(); return; }
   if (it === 'rotate' && !sel.size) { status('Select a space first.'); return; }
+  if (it.startsWith('s:')) { setTool(it.slice(2)); solidMode = true; $('hint').textContent = 'Solid, not a space (no floor area). ' + HINTS[tool]; syncRail(); return; }
+  if (it === 'l-pond:curve') { setTool('l-pond'); landCurve = true; $('hint').textContent = landHint(tool); return; }
   setTool(it);
 }
+// which button of a rail menu stands for the tool that is on
+const itemOn = it => it.startsWith('s:') ? solidMode && tool === it.slice(2) : it === 'l-pond:curve' ? tool === 'l-pond' && landCurve : it === 'l-pond' ? tool === 'l-pond' && !landCurve : !solidMode && it === tool;
 function syncRail() {
   const editing = editId != null;
   for (const b of $('rail').querySelectorAll('button')) {
     const m = curRail().find(x => x.k === b.dataset.m);
-    b.classList.toggle('on', m.tool ? tool === m.tool : m.items ? (m.items.some(it => it[0] === tool) || flyOpen === m.k) : !$('setPop').hidden);
-    b.disabled = editing && (m.k === 'create' || m.k === 'type' || m.k === 'land');
+    b.classList.toggle('on', m.tool ? tool === m.tool : m.items ? (m.items.some(it => itemOn(it[0])) || flyOpen === m.k) : !$('setPop').hidden);
+    b.disabled = editing && (m.k === 'create' || m.k === 'type' || m.k === 'land' || m.k === 'solid');
   }
   for (const b of $('fly').querySelectorAll('button')) {
-    const it = b.dataset.it; b.classList.toggle('on', it === 'xform' ? handlesOn : it === tool);
+    const it = b.dataset.it; b.classList.toggle('on', it === 'xform' ? handlesOn : itemOn(it));
     b.disabled = (it === 'del' || it === 'rotate') ? !(v2.on ? v2.sel.size : sel.size || (it === 'del' && landSel.size)) : it === 'divide' ? v2.sel.size !== 1 : it === 'xform' ? (!handlesOn && sel.size !== 1) || editing : it === 'union' ? sel.size < 2 || editing : it === 'subtract' ? sel.size !== 2 || editing : it === 'line' ? !(editing || sel.size === 1) : false;
   }
 }
@@ -1469,7 +1479,7 @@ function setTool(t) {
     if (sel.size === 1) enterEdit([...sel][0]); else { status('Double-click a space first to edit its faces.'); return; }
   }
   if (editId != null && !(t === 'pull' || t === 'line')) { if (t === 'select') { exitEdit(); return; } exitEdit(); }
-  cancelAction(); tool = t; rep = null; lastCornerT = null; handlesOn = false;
+  cancelAction(); tool = t; solidMode = false; landCurve = false; rep = null; lastCornerT = null; handlesOn = false;
   viewEl.className = t === 'rect' || t === 'oval' || t === 'pencil' || t === 'line' || isLandTool(t) ? 't-draw' : t === 'paint' ? 't-paint' : '';
   glCv.style.cursor = t === 'rect' || t === 'oval' || isLandTool(t) ? 'crosshair' : t === 'pencil' || t === 'line' ? CUR.pen : t === 'paint' ? CUR.paint : '';
   showTypesPop(t === 'paint');
@@ -1593,10 +1603,10 @@ function drawPlane(e) {
 // =====================================================================================================================
 function addSpaceFromRing(ring, z0) {
   pushUndo();
-  const S = newSpace(solidFromRing(ring, z0, opt.height), newName());
+  const S = newSpace(solidFromRing(ring, z0, opt.height), newName(), solidMode ? SOLID_COLOR : null, solidMode ? {solid: true, alpha: SOLID_ALPHA} : {});
   settle([S.id]);
   sel = new Set([S.id]); cancelAction(); refresh(); if (spaces.length === 1) fitAll(); else fitIfFar(S); // the drawing tool stays on: Esc or Space ends it
-  status(`Space added: ${daF(statsOf(S).area)} ${uA()}, ${dl(opt.height, 2)} ${uL()} high.`);
+  status(S.solid ? `Solid added, ${dl(opt.height, 2)} ${uL()} high. It is not counted as floor area.` : `Space added: ${daF(statsOf(S).area)} ${uA()}, ${dl(opt.height, 2)} ${uL()} high.`);
   return S;
 }
 function fitIfFar(S) { const b = bbOf(S), c = new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, b.lo[2]); if (proj([c.x, c.y, c.z])[2] > 1) fitAll(); }
@@ -1870,12 +1880,12 @@ function repeatCopies(n) {
   const r = rep, srcs = r.ids.map(byId).filter(Boolean); rep = null; showVcb(null);
   if (!srcs.length || !(n >= 1)) return;
   n = Math.min(n, 500); pushUndo(); const made = [];
-  for (let k = 1; k <= n; k++) for (const S of srcs) { const dd = r.del.map(v => v * k); made.push(newSpace(moveFaces(JSON.parse(JSON.stringify(S.faces)), dd), copyName(S.name), S.color, {alpha: S.alpha, cuts: S.cuts.map(c => c.map(p => snapV(add3(p, dd))))}).id); }
+  for (let k = 1; k <= n; k++) for (const S of srcs) { const dd = r.del.map(v => v * k); made.push(newSpace(moveFaces(JSON.parse(JSON.stringify(S.faces)), dd), copyName(S.name), S.color, {solid: S.solid, alpha: S.alpha, cuts: S.cuts.map(c => c.map(p => snapV(add3(p, dd))))}).id); }
   settle(made); sel = new Set([...r.ids, ...made]); refresh(); status(`${n} cop${n === 1 ? 'y' : 'ies'} made in the same direction.`);
 }
 function copySel() {
   const ids = [...sel].filter(byId); if (!ids.length && !landSel.size) return false;
-  clip = {spaces: JSON.parse(JSON.stringify(ids.map(id => { const S = byId(id); return {id: S.id, name: S.name, color: S.color, alpha: S.alpha, faces: S.faces, cuts: S.cuts}; }))), rel: rel.filter(([a, b]) => ids.includes(a) && ids.includes(b)), land: JSON.parse(JSON.stringify(land.filter(l => landSel.has(l.id))))};
+  clip = {spaces: JSON.parse(JSON.stringify(ids.map(id => { const S = byId(id); return {id: S.id, name: S.name, color: S.color, alpha: S.alpha, solid: S.solid, faces: S.faces, cuts: S.cuts}; }))), rel: rel.filter(([a, b]) => ids.includes(a) && ids.includes(b)), land: JSON.parse(JSON.stringify(land.filter(l => landSel.has(l.id))))};
   return true;
 }
 function paste(follow = true, base = null) {
@@ -1884,7 +1894,7 @@ function paste(follow = true, base = null) {
   const lnew = (clip.land || []).map(c => shiftLand(JSON.parse(JSON.stringify(c)), 2, -2)); for (const L of lnew) { L.id = nextId++; land.push(L); }
   landSel = new Set(lnew.map(L => L.id));
   if (!clip.spaces.length) { sel = new Set(); setTool('select'); landSel = new Set(lnew.map(L => L.id)); undoStack.push(prev); redoStack.length = 0; refresh(); updateUndo(); return; }
-  for (const c of clip.spaces) { const S = newSpace(JSON.parse(JSON.stringify(c.faces)), copyName(c.name), c.color, {alpha: c.alpha, cuts: JSON.parse(JSON.stringify(c.cuts))}); map.set(c.id, S.id); made.push(S.id); }
+  for (const c of clip.spaces) { const S = newSpace(JSON.parse(JSON.stringify(c.faces)), copyName(c.name), c.color, {solid: c.solid, alpha: c.alpha, cuts: JSON.parse(JSON.stringify(c.cuts))}); map.set(c.id, S.id); made.push(S.id); }
   for (const [a, b] of clip.rel) rel.push([map.get(a), map.get(b)]);
   sel = new Set(made); setTool('select'); refresh();
   const sc = selCenter();
@@ -1911,14 +1921,14 @@ function unionSel() {
   let faces; try { faces = unionOf(list); } catch (err) { console.warn(err); status('Those spaces could not be joined.', true); return; }
   if (!faces.length) { status('Those spaces could not be joined.', true); return; }
   pushUndo();
-  const keep = list[0], gone = new Set(list.slice(1).map(S => S.id));
+  const keep = list.find(S => !S.solid) || list[0], gone = new Set(list.filter(S => S !== keep).map(S => S.id)); // a space joined with plain solids stays a space
   const cuts = list.flatMap(S => S.cuts || []);
   keep.faces = faces; keep.cuts = piecesOf(faces, cuts).used; touch(keep);
   spaces = spaces.filter(S => !gone.has(S.id));
   rel = rel.map(([a, b]) => [gone.has(a) ? keep.id : a, gone.has(b) ? keep.id : b]).filter(([a, b], i, arr) => a !== b && arr.findIndex(([c, d]) => c === a && d === b) === i);
   if (editId != null && gone.has(editId)) exitEdit();
   settle([keep.id]); sel = new Set([keep.id]); refresh();
-  status(`${list.length} spaces joined into one solid. Ctrl+Z separates them again.`);
+  status(`${list.length} solids joined into one. Ctrl+Z separates them again.`);
 }
 // Subtract: of two selected spaces, the one selected first cuts its overlap out of the one selected second. The cutter is used up.
 function subtractSel() {
@@ -2471,7 +2481,7 @@ glCv.addEventListener('pointerup', e => {
 });
 glCv.addEventListener('pointerleave', () => { cornerHover = null; lastCornerT = null; edgeHover = null; if (!drag) { hideTip(); if (hoverId != null) { hoverId = null; syncScene(); invalidate(); } } });
 glCv.addEventListener('dblclick', e => {
-  if (isLandTool(tool)) { if (landDraw) { landDraw.pts.pop(); finishLand(); } return; }
+  if (isLandTool(tool)) { if (landDraw) finishLand(); return; }
   if (tool === 'pencil' && draw && draw.curve) { if (draw.cpts && draw.cpts.length) commitCurve(); return; }
   if (tool === 'pencil' && draw && draw.pts.length >= 3) { draw.pts.pop(); finishPencil(); return; }
   if (tool !== 'select' && tool !== 'pull') return;
@@ -2485,7 +2495,7 @@ glCv.addEventListener('contextmenu', e => e.preventDefault());
 // A colour is a space type. The first space painted a colour adds it to the table (type -); a space that gets a different space type
 // gets a name made from it (Office 1, Office 2…), and keeps that name if its type is changed later. A colour no space has any more leaves the table.
 function paintSpaces(ids, color) {
-  const key = ck(color), list = ids.map(byId).filter(Boolean).filter(S => ck(S.color) !== key); if (!list.length) return;
+  const key = ck(color), list = ids.map(byId).filter(Boolean).filter(S => !S.solid && ck(S.color) !== key); if (!list.length) return;
   pushUndo();
   if (key !== WHITE && !(key in types)) types[key] = '-';
   const nt = typeOfColor(key);
@@ -2716,7 +2726,7 @@ function levelsOf(S) {
 }
 function floorGroups() {
   const gs = [], all = [];
-  for (const S of spaces) for (const lv of levelsOf(S)) all.push(lv);
+  for (const S of realSpaces()) for (const lv of levelsOf(S)) all.push(lv);
   all.sort((a, b) => a.z - b.z);
   const tol = floorTol();
   for (const lv of all) { let g = gs.find(q => Math.abs(q.z - lv.z) < tol); if (!g) gs.push(g = {z: lv.z, items: []}); g.items.push(lv); }
@@ -2738,14 +2748,15 @@ function typeBundles(items) { // the spaces of a list of levels, bundled by spac
 const areaIn = m2 => (m2 * uk() * uk()).toFixed(opt.units === 'si' ? 1 : 0); // an area as typed in the planned column
 function renderAreas() {
   const rows = []; let tot = 0, plan = 0, nf = 0;
-  for (const S of spaces) {
+  for (const S of realSpaces()) {
     const st = statsOf(S), pl = S.planned > 0 ? S.planned : 0; tot += st.area; nf = Math.max(nf, st.floorCount); plan += pl;
     let chip = '<span class="dchip"></span>';
     if (pl > 0) { const pc = (st.area - pl) / pl * 100, dc = Math.abs(pc) < 3 ? 'ok' : pc > 0 ? 'over' : 'under'; chip = `<span class="dchip ${dc}" title="Actual against planned">${dc === 'over' ? '↑ ' : dc === 'under' ? '↓ ' : ''}${pc >= 0 ? '+' : '−'}${Math.abs(pc) > 999 ? '999+' : Math.abs(pc).toFixed(Math.abs(pc) < 10 ? 1 : 0)}%</span>`; }
     rows.push(`<tr class="fl ${sel.has(S.id) ? 'cur' : ''}" data-id="${S.id}"><td class="c"><label class="spdot" style="background:${esc(S.color)}" title="Change the colour"><input type="color" class="cpick" value="${esc(S.color)}" data-color="${S.id}" aria-label="Colour"></label></td><td><input class="tnm" type="text" value="${esc(S.name)}" data-name="${S.id}" aria-label="Space name"></td><td class="nfl">${st.floorCount}</td><td class="fhc"><input class="pin fhi" type="text" inputmode="decimal" autocomplete="off" value="${+(fhOf(S) * uk()).toFixed(2)}" data-fh="${S.id}" title="${S.fh > 0 ? 'This solid has its own floor height' : 'The default floor height (Settings)'}" aria-label="Floor height"></td><td class="pl"><input class="pin" type="text" inputmode="decimal" autocomplete="off" value="${pl > 0 ? da(pl, opt.units === 'si' ? 1 : 0) : ''}" placeholder="—" data-planned="${S.id}" aria-label="Planned area"></td><td class="ac"><span class="av">${daF(st.area)}</span>${chip}</td></tr>`);
   }
-  $('arCount').textContent = spaces.length ? `${spaces.length} solid${spaces.length === 1 ? '' : 's'} ` : '';
-  $('areas').innerHTML = spaces.length ? `<table class="areas"><thead><tr><th class="colh">Color</th><th class="nmh">Name</th><th>Floors</th><th>Floor height ${uL()}</th><th>Planned ${uA()}</th><th class="ach">Actual ${uA()}</th></tr></thead><tbody>${rows.join('')}</tbody><tfoot><tr><td></td><td></td><td class="nfl">${nf}</td><td></td><td class="pl"><span class="pv">${plan > 0 ? daF(plan) : '—'}</span></td><td class="ac"><span class="av">${daF(tot)}</span><span class="dchip"></span></td></tr></tfoot></table>` : '<div class="snone">Draw a space to see it listed here.</div>';
+  const nr = realSpaces().length;
+  $('arCount').textContent = nr ? `${nr} solid${nr === 1 ? '' : 's'} ` : '';
+  $('areas').innerHTML = nr ? `<table class="areas"><thead><tr><th class="colh">Color</th><th class="nmh">Name</th><th>Floors</th><th>Floor height ${uL()}</th><th>Planned ${uA()}</th><th class="ach">Actual ${uA()}</th></tr></thead><tbody>${rows.join('')}</tbody><tfoot><tr><td></td><td></td><td class="nfl">${nf}</td><td></td><td class="pl"><span class="pv">${plan > 0 ? daF(plan) : '—'}</span></td><td class="ac"><span class="av">${daF(tot)}</span><span class="dchip"></span></td></tr></tfoot></table>` : '<div class="snone">Draw a space to see it listed here.</div>';
 }
 // hovering a row lights the solid in the model
 let tblHover = null;
@@ -2768,7 +2779,7 @@ function exportCSV() {
   for (const g of floorGroups()) for (const it of g.items) rows.push([g.name, dl(g.z, 2), typeOfColor(it.S.color), it.S.name, da(it.area, 2)]);
   downloadBlob(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], {type: 'text/csv'}), `${programName.replace(/[\\/:*?"<>|]+/g, '_')} floors.csv`);
 }
-$('csvBtn').onclick = () => spaces.length ? exportCSV() : status('Nothing to export yet.', true);
+$('csvBtn').onclick = () => realSpaces().length ? exportCSV() : status('Nothing to export yet.', true);
 // settings, in the dialog of the gear button
 function syncSettings() {
   const k = uk(), r = (v, n = 3) => +(v * k).toFixed(n);
@@ -2833,7 +2844,7 @@ function setType(key, name) {
 }
 function typeRows() {
   const m = new Map();
-  for (const S of spaces) { const k = ck(S.color), r = m.get(k) || {k, area: 0}; r.area += statsOf(S).gross; m.set(k, r); }
+  for (const S of realSpaces()) { const k = ck(S.color), r = m.get(k) || {k, area: 0}; r.area += statsOf(S).gross; m.set(k, r); }
   return [...m.values()].sort((a, b) => (b.k === WHITE) - (a.k === WHITE));
 }
 function renderTypes() {
@@ -2961,7 +2972,7 @@ function multiplyVertical(n, step) {
   for (let k = 1; k < n; k++) for (const id of ids) {
     const S = byId(id), dz = [0, 0, k * step];
     const name = copyName(S.name);
-    made.push(newSpace(moveFaces(JSON.parse(JSON.stringify(S.faces)), dz), name, S.color, {alpha: S.alpha, cuts: S.cuts.map(c => c.map(p => snapV(add3(p, dz))))}).id);
+    made.push(newSpace(moveFaces(JSON.parse(JSON.stringify(S.faces)), dz), name, S.color, {solid: S.solid, alpha: S.alpha, cuts: S.cuts.map(c => c.map(p => snapV(add3(p, dz))))}).id);
   }
   settle(made); sel = new Set([...ids, ...made]); refresh();
   status(`${made.length} cop${made.length === 1 ? 'y' : 'ies'} stacked ${step > 0 ? 'above' : 'below'}, ${dl(Math.abs(step), 2)} ${uL()} apart.`);
@@ -2978,7 +2989,7 @@ let concepts = [], active = null, conceptSeq = 0, conceptBusy = false;
 const FORMAT = 'SketchUp 3D Planner';
 const blankSnap = () => JSON.stringify({spaces: [], land: [], rel: [], rooms: [], nextId: 1, types: {}, site: {loc: 'none', mode: '3d', labels: true, rot: 0, at: [0, 0], style: 'white', map: true, hidden: [], colors: {}}});
 const uniqueName = (base, skip) => { const taken = new Set(concepts.filter(c => c !== skip).map(c => c.name)); let n = base; for (let k = 2; taken.has(n); k++) n = `${base} (${k})`; return n; };
-function liveStats() { let area = 0; for (const S of spaces) area += statsOf(S).gross; return {spaces: spaces.length, floors: floorGroups().length, area, land: land.length}; }
+function liveStats() { let area = 0; const real = realSpaces(); for (const S of real) area += statsOf(S).gross; return {spaces: real.length, floors: floorGroups().length, area, land: land.length + spaces.length - real.length}; } // land: everything that is not a space
 function saveActive() { if (!active) return; active.st = {snap: snapshot(), undo: undoStack.slice(), redo: redoStack.slice(), docFile}; active.stats = liveStats(); }
 function applyConcept(c) {
   conceptBusy = true; cancelAction(); exitEdit();
@@ -3020,7 +3031,7 @@ const ICON_COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" s
 const ICON_CHEV = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 const resultsHtml = s => `<div><span>Spaces</span><b>${s.spaces}</b></div><div><span>Floor area</span><b>${s.spaces ? da(s.area, 0) : '—'} <small>${uA()}</small></b></div><div><span>Floors</span><b title="Floors: spaces whose bottoms are at the same level">${s.spaces ? s.floors : '—'}</b></div>`;
-const metaText = () => `${spaces.length} space${spaces.length === 1 ? '' : 's'}${land.length ? ` · ${land.length} landscape` : ''} · ${docFile || 'not saved yet'}`;
+const metaText = () => `${realSpaces().length} space${realSpaces().length === 1 ? '' : 's'}${spaces.length > realSpaces().length ? ` · ${spaces.length - realSpaces().length} other solid${spaces.length - realSpaces().length === 1 ? '' : 's'}` : ''}${land.length ? ` · ${land.length} landscape` : ''} · ${docFile || 'not saved yet'}`;
 const cardActs = (c, exp) => `<span class="c-acts"><button class="c-act" data-act="copy" title="Copy this concept" aria-label="Copy concept ${esc(c.name)}">${ICON_COPY}</button><button class="c-act del" data-act="delete" title="Delete this concept" aria-label="Delete concept ${esc(c.name)}">${ICON_TRASH}</button><button class="c-act ${exp ? 'up' : ''}" data-act="toggle" title="${exp ? 'Collapse' : 'Expand'}" aria-expanded="${exp}" aria-label="${exp ? 'Collapse' : 'Expand'} concept ${esc(c.name)}">${ICON_CHEV}</button></span>`;
 function renderConcepts() {
   $('cardTables').append($('secRooms'), $('secAreas')); // keep the two tables out of the way while the cards are rebuilt
@@ -3101,7 +3112,7 @@ function confirmBox(title, msg, okLabel, action) {
 $('fileBtn').addEventListener('click', e => {
   e.stopPropagation(); const m = $('menuPop');
   if (!m.hidden) { m.hidden = true; return; }
-  const items = [['New concept', '', () => $('addModelBtn').click()], ['Open…', 'Ctrl+O', openFile], ['Save', 'Ctrl+S', () => saveFile(false)], ['Save as…', '', () => saveFile(true)], ['Export floor areas (CSV)', '', () => spaces.length ? exportCSV() : status('Nothing to export yet.', true)]];
+  const items = [['New concept', '', () => $('addModelBtn').click()], ['Open…', 'Ctrl+O', openFile], ['Save', 'Ctrl+S', () => saveFile(false)], ['Save as…', '', () => saveFile(true)], ['Export floor areas (CSV)', '', () => realSpaces().length ? exportCSV() : status('Nothing to export yet.', true)]];
   m.innerHTML = items.map((it, i) => `<button data-i="${i}">${esc(it[0])}<kbd>${it[1]}</kbd></button>`).join(''); m.style.right = '12px'; m.hidden = false;
   for (const b of m.querySelectorAll('button')) b.onclick = () => { m.hidden = true; items[+b.dataset.i][2](); };
 });
@@ -3162,8 +3173,8 @@ function buildIfc(items, name) {
 }
 // export to SketchUp: the open concept, with its site and the information of every space
 AH.onExport(async () => {
-  if (!active || !spaces.length) return null;
-  const items = cutItems(spaces, rel, types), r = buildIfc(items, active.name), st = liveStats();
+  if (!active || !realSpaces().length) return null;
+  const items = cutItems(realSpaces(), rel, types), r = buildIfc(items, active.name), st = liveStats();
   const solids = items.filter(it => it.faces.length).map(it => {
     const fl = it.faces.filter(f => f.n[2] < FLOOR_N), area = fl.reduce((t, f) => t + faceArea(f), 0), bb = bboxOf(it.faces), q = x => Math.round(x * 1e6) / 1e6;
     return {name: it.name === '-' ? 'Space' : it.name, color: it.color, alpha: 1 - (it.alpha ?? opt.alpha), type: it.type || '-', polys: it.faces.flatMap(f => f.polys),
@@ -3192,7 +3203,7 @@ async function hubPublish() {
     if (c.pubSig === sig) continue; c.pubSig = sig;
     c.hubId ||= AH.uid('m-');
     const model = JSON.parse(snap); let ifc = null, problem = null;
-    try { ifc = buildIfc(cutItems(model.spaces, model.rel || [], model.types), c.name).text; } catch (e) { problem = 'The IFC model could not be made: ' + e.message; }
+    try { ifc = buildIfc(cutItems(model.spaces.filter(s => !s.solid), model.rel || [], model.types), c.name).text; } catch (e) { problem = 'The IFC model could not be made: ' + e.message; }
     AH.send('putModel', {model: {id: c.hubId, name: c.name, source: '3D Planner', updated: Date.now(), ssp: JSON.stringify({format: FORMAT, version: 1, name: c.name, model, settings: {...opt}}), ifc, problem,
       thumb: c.thumb || '', thumbV: 2, stats: {spaces: st.spaces, floors: st.floors, area: Math.round(st.area)}, loc: model.site?.loc && model.site.loc !== 'default' && model.site.loc !== 'none' ? model.site.loc : null, site: {at: model.site?.at || [0, 0], rot: model.site?.rot || 0}, north: model.site?.rot || 0}});
   }
@@ -3211,7 +3222,7 @@ if (AH.inHub) {
       let data; try { data = JSON.parse(d.model.ssp); } catch (e) { continue; }
       if (!data?.model?.spaces) continue;
       if (active && !hasModel() && !first) { concepts = concepts.filter(c => c !== active); active = null; }
-      const c = makeConcept(rec.name, JSON.stringify(data.model), {hubId: rec.id, thumb: rec.thumb || '', stats: {spaces: rec.stats?.spaces || data.model.spaces.length, floors: rec.stats?.floors || 0, area: rec.stats?.area || 0, land: data.model.land?.length || 0}, expanded: false});
+      const c = makeConcept(rec.name, JSON.stringify(data.model), {hubId: rec.id, thumb: rec.thumb || '', stats: {spaces: rec.stats?.spaces || data.model.spaces.length, floors: rec.stats?.floors || 0, area: rec.stats?.area || 0, land: (data.model.land?.length || 0) + data.model.spaces.filter(s => s.solid).length}, expanded: false});
       c.name = rec.name; concepts.push(c); first ||= c; n++;
     }
     if (first) { activateConcept(first, true); status(`Opened ${n} concept${n === 1 ? '' : 's'} from the project.`); }
@@ -3230,11 +3241,11 @@ const LAND = {
 };
 const HEDGE_H = 1.1;
 const landSize = {}; // the width last typed for each kind
-let landDraw = null, landBuf = '', landCur = null;
+let landDraw = null, landBuf = '', landCur = null, landCurve = false; // landCurve: the clicks on a pond or lawn are points of a Bezier curve
 const isLandTool = t => typeof t === 'string' && t.startsWith('l-');
 const landKind = () => tool.slice(2);
 const landWidth = k => landSize[k] || LAND[k].s;
-const landHint = t => { const k = t.slice(2), d = LAND[k]; return d.area ? `${d.name}: click the corners of its outline. Click the first point, double-click or press Enter to finish. Backspace takes the last point back, Esc cancels.` : d.line ? 'Hedge: click the points of its line. Double-click or press Enter to finish. Type a width and press Enter to change it.' : `${d.name}: click to place it. Type a width (now ${dl(landWidth(k), 2)} ${uL()}) and press Enter to change it. Esc ends.`; };
+const landHint = t => { const k = t.slice(2), d = LAND[k]; return d.area ? `${d.name}: click the corners of its outline. Click the first point, double-click or press Enter to finish. B switches between straight and curve${landCurve ? ' (curve is on: click the first corner, then the points that shape the curve, then the first point again to close it)' : ''}. Backspace takes the last point back, Esc cancels.` : d.line ? 'Hedge: click the points of its line. Double-click or press Enter to finish. Type a width and press Enter to change it.' : `${d.name}: click to place it. Type a width (now ${dl(landWidth(k), 2)} ${uL()}) and press Enter to change it. Esc ends.`; };
 
 const landRoot = new THREE.Group(); scene.add(landRoot);
 const lmap = new Map(); // id → {group, key}
@@ -3313,7 +3324,8 @@ function landClick(e) {
   const k = landKind(), d = LAND[k];
   if (!d.area && !d.line) { addLand({type: k, x: r6(s.p[0]), y: r6(s.p[1]), z: r6(s.p[2] ?? s.zp), s: landWidth(k), a: r6(Math.random() * 2 * Math.PI)}); return; }
   const p = [r6(s.p[0]), r6(s.p[1])];
-  if (!landDraw) { landDraw = {kind: k, pts: [p], zp: s.zp}; landCur = p; invalidate(); return; }
+  if (!landDraw) { landDraw = {kind: k, pts: [p], cp: [], marks: [], zp: s.zp}; landCur = [p[0], p[1], s.zp]; invalidate(); return; }
+  if (d.area && landCurve) return landCurveClick(p);
   const f = proj([landDraw.pts[0][0], landDraw.pts[0][1], landDraw.zp]);
   if (d.area && landDraw.pts.length >= 3 && Math.hypot(f[0] - lastPx.x, f[1] - lastPx.y) < 12) return finishLand();
   const last = landDraw.pts[landDraw.pts.length - 1];
@@ -3325,8 +3337,32 @@ function landMove(e) {
   if (s && s.label) showTip(s.label, lastPx.x, lastPx.y); else hideTip();
   invalidate();
 }
+function landCurveClick(p) {
+  const {pts, cp} = landDraw, first = pts[0], f = proj([first[0], first[1], landDraw.zp]);
+  const close = Math.hypot(f[0] - lastPx.x, f[1] - lastPx.y) < 12 && (pts.length >= 3 || cp.length >= (pts.length > 1 ? 1 : 2));
+  const q = close ? [first[0], first[1]] : p, ref = cp.length ? cp[cp.length - 1] : pts[pts.length - 1];
+  if (Math.hypot(q[0] - ref[0], q[1] - ref[1]) < 0.05) return;
+  cp.push(q);
+  if (close) return commitLandCurve(true);
+  invalidate();
+}
+function commitLandCurve(closing) { // the curve from the last corner through the clicked points becomes short straight pieces
+  const {pts, cp, marks} = landDraw; if (!cp.length) return;
+  marks.push(pts.length);
+  for (const q of bezierPts([pts[pts.length - 1], ...cp], landDraw.zp)) pts.push([q[0], q[1]]);
+  landDraw.cp = [];
+  if (closing) { pts.pop(); return finishLand(); } // the last piece ends on the first corner
+  invalidate();
+}
+function popLandPoint() { // Backspace: a curve point, the last corner, or the whole last curve
+  const {pts, cp, marks} = landDraw;
+  if (cp.length) cp.pop(); else if (marks.length && pts.length > marks[marks.length - 1]) pts.length = marks.pop(); else pts.pop();
+  while (marks.length && marks[marks.length - 1] >= pts.length) marks.pop();
+  if (!pts.length) landDraw = null;
+}
 function finishLand() {
   if (!landDraw) return;
+  if (landDraw.cp.length) { commitLandCurve(); return; }
   const {kind, pts, zp} = landDraw, d = LAND[kind];
   if (pts.length < (d.area ? 3 : 2)) { status(d.area ? 'A shape needs at least three corners.' : 'A hedge needs at least two points.', true); return; }
   if (d.area && (selfCross(pts) || Math.abs(area2(pts)) < 0.01)) { status('The shape crosses itself. Take points back with Backspace.', true); return; }
@@ -3340,7 +3376,8 @@ function landKey(e) {
   const sizable = placing ? !LAND[landKind()].area : land.some(L => landSel.has(L.id) && !LAND[L.type].area);
   if (sizable && /^[0-9.,]$/.test(e.key)) { e.preventDefault(); landBuf += e.key; showVcb('Width', landBuf, true); return true; }
   if (e.key === 'Backspace' && landBuf) { e.preventDefault(); landBuf = landBuf.slice(0, -1); landBuf ? showVcb('Width', landBuf, true) : showVcb(null); return true; }
-  if (e.key === 'Backspace' && landDraw) { e.preventDefault(); landDraw.pts.pop(); if (!landDraw.pts.length) landDraw = null; invalidate(); return true; }
+  if (e.key === 'Backspace' && landDraw) { e.preventDefault(); popLandPoint(); invalidate(); return true; }
+  if (e.key.toLowerCase() === 'b' && placing && LAND[landKind()].area) { if (landCurve && landDraw) commitLandCurve(); landCurve = !landCurve; $('hint').textContent = landHint(tool); syncRail(); invalidate(); return true; }
   if (e.key === 'Escape' && landBuf) { landBuf = ''; showVcb(null); return true; }
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -3379,9 +3416,15 @@ function paintLand() {
   if (!isLandTool(tool)) return;
   const k = landKind(), d = LAND[k];
   if (landDraw) {
-    const z = landDraw.zp, pts = landDraw.pts.map(p => [p[0], p[1], z]), all = landCur ? [...pts, landCur] : pts;
+    const z = landDraw.zp, pts = landDraw.pts.map(p => [p[0], p[1], z]);
+    let all = landCur ? [...pts, landCur] : pts;
+    if (d.area && landCurve && landCur) {
+      const ctrl = [pts[pts.length - 1], ...landDraw.cp.map(p => [p[0], p[1], z]), landCur]; all = [...pts, ...bezierPts(ctrl, z)];
+      ovc.setLineDash([4, 4]); pathPts(ctrl, false, null, '#8a8fa0', 1.2); ovc.setLineDash([]);
+      ctrl.slice(1, -1).forEach(q => dot(q, '#fbad26', 4));
+    }
     pathPts(all, false, d.area ? 'rgba(0,99,163,.16)' : null, '#0063a3', 2);
-    for (const p of pts) dot(p, '#0063a3', 4);
+    pts.forEach((p, i) => { if (!landDraw.marks.some((m, k) => i >= m && i < (landDraw.marks[k + 1] ?? pts.length) - 1)) dot(p, '#0063a3', 4); }); // not on the pieces inside a curve
   } else if (landCur && !d.area && !d.line) { // the width of what the click would place
     const r = landWidth(k) / 2;
     pathPts(Array.from({length: 40}, (_, i) => { const t = i / 40 * 2 * Math.PI; return [landCur[0] + r * Math.cos(t), landCur[1] + r * Math.sin(t), landCur[2]]; }), true, 'rgba(0,99,163,.14)', '#0063a3', 1.5);
@@ -3426,11 +3469,11 @@ const floorTol = () => Math.max(0.3, 0.25 * opt.height); // floors of different 
 const near2 = (a, b) => Math.abs(a - b) < floorTol();
 const outlineCache = {key: '', byZ: new Map()};
 function outlineOf(z) { // the floor outline at level z: every solid's whole floor there, joined
-  const key = opt.height + '|' + spaces.map(S => fhOf(S) + shapeOf(S).key).join(';');
+  const key = opt.height + '|' + realSpaces().map(S => fhOf(S) + shapeOf(S).key).join(';');
   if (outlineCache.key !== key) { outlineCache.key = key; outlineCache.byZ.clear(); }
   const zk = Math.round(z * 100); if (outlineCache.byZ.has(zk)) return outlineCache.byZ.get(zk);
   const geoms = [];
-  for (const S of spaces) for (const l of statsOf(S).levels) {
+  for (const S of realSpaces()) for (const l of statsOf(S).levels) {
     if (!near2(l.z, z)) continue;
     const g = levelGeom(shapeOf(S).faces, l);
     if (g && g.length) geoms.push(g);
@@ -3443,7 +3486,7 @@ function outlineOf(z) { // the floor outline at level z: every solid's whole flo
 function ghostOf(g) {
   outlineOf(g.z); const zk = 'g' + Math.round(g.z * 100); if (outlineCache.byZ.has(zk)) return outlineCache.byZ.get(zk);
   const geoms = [], zm = g.z + opt.height / 2;
-  for (const S of spaces) {
+  for (const S of realSpaces()) {
     const st = statsOf(S); if (st.levels.some(l => near2(l.z, g.z))) continue;
     if (!(st.bb.lo[2] < zm - 1e-6 && st.bb.hi[2] > zm + 1e-6)) continue;
     try { const ge = usableGeom(shapeOf(S).faces, g.z, zm, (1 - FLOOR_TOL) * opt.height, false); if (ge && ge.length) geoms.push(ge); } catch (e) { console.warn('ghost', e); }
@@ -3508,7 +3551,7 @@ function render2() {
   x2.save(); x2.beginPath(); x2.rect(-5, -5, v2.W + 10, v2.H + 10);
   for (const poly of o) for (const r of poly) { r.forEach((p, i) => { const q = w2s(p); i ? x2.lineTo(q[0], q[1]) : x2.moveTo(q[0], q[1]); }); x2.closePath(); }
   x2.clip('evenodd'); x2.lineWidth = 8; x2.lineJoin = 'round';
-  for (const S of spaces) for (const l of statsOf(S).levels) {
+  for (const S of realSpaces()) for (const l of statsOf(S).levels) {
     if (!near2(l.z, g.z)) continue;
     const sg = levelGeom(shapeOf(S).faces, l); if (!sg.length) continue;
     mpPath(sg); x2.strokeStyle = ck(S.color) === WHITE ? '#9aa3b2' : S.color; x2.stroke();
@@ -3516,7 +3559,7 @@ function render2() {
   x2.restore();
   // where solids meet or one intrudes another: the edge of each solid's own floor, inside the outline
   x2.save(); x2.strokeStyle = '#6a6e79'; x2.lineWidth = 1.5; x2.setLineDash([7, 4]);
-  for (const S of spaces) for (const l of statsOf(S).levels) { if (!near2(l.z, g.z)) continue; const sg = levelGeom(shapeOf(S).faces, l); if (sg.length) { mpPath(sg); x2.stroke(); } }
+  for (const S of realSpaces()) for (const l of statsOf(S).levels) { if (!near2(l.z, g.z)) continue; const sg = levelGeom(shapeOf(S).faces, l); if (sg.length) { mpPath(sg); x2.stroke(); } }
   x2.restore();
   mpPath(o); x2.strokeStyle = '#353a40'; x2.lineWidth = 2.5; x2.lineJoin = 'miter'; x2.stroke();
   const gh = ghostOf(g); if (gh.length) { x2.save(); mpPath(gh); x2.fillStyle = 'rgba(120,126,140,.08)'; x2.fill('evenodd'); x2.setLineDash([8, 5]); x2.strokeStyle = '#7d828e'; x2.lineWidth = 1.8; x2.stroke(); x2.restore(); }
@@ -3644,7 +3687,7 @@ function addRoom2(ring) {
 function emptyAt(p) {
   const g = curFloor2(); if (!g) return null;
   let geom = null, owner = null;
-  for (const S of spaces) { for (const l of statsOf(S).levels) { if (!near2(l.z, g.z)) continue; const sg = levelGeom(shapeOf(S).faces, l); if (sg.some(poly => inRings2(poly, p[0], p[1]))) { geom = sg; owner = S.id; break; } } if (geom) break; }
+  for (const S of realSpaces()) { for (const l of statsOf(S).levels) { if (!near2(l.z, g.z)) continue; const sg = levelGeom(shapeOf(S).faces, l); if (sg.some(poly => inRings2(poly, p[0], p[1]))) { geom = sg; owner = S.id; break; } } if (geom) break; }
   if (!geom) return null;
   const rs = roomsOn(g.z).map(roomShape).filter(x => x.length); let free = geom;
   try { if (rs.length) free = PC.difference(geom, ...rs); } catch (err) { return null; }
@@ -3702,7 +3745,7 @@ function finishBox2(b) {
 //  - a side was pushed or pulled (the outline changed shape): a room that touches the part that moved grows with it, in front of
 //    its own edge, and a room is cut by whatever outline is gone. A room with no space left is removed.
 function levelGeom(faces, l) { try { return l.masked ? (l.tg ||= usableGeom(faces, l.z, l.zm, l.need, false)) : (l.geom || []); } catch (e) { return []; } }
-function captureRef() { roomRef.clear(); for (const S of spaces) { const d = shapeOf(S); roomRef.set(S.id, {key: d.key + '|' + fhOf(S), faces: d.faces, st: statsOf(S)}); } }
+function captureRef() { roomRef.clear(); for (const S of realSpaces()) { const d = shapeOf(S); roomRef.set(S.id, {key: d.key + '|' + fhOf(S), faces: d.faces, st: statsOf(S)}); } }
 const openRing = r => r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r;
 function rigidFit(og, ng) { // is ng the same shape as og, moved and turned? -> {a, ca, cb}
   if (!og.length || og.length !== ng.length) return null;
@@ -3742,7 +3785,7 @@ function growMP(mp, og, ng) { // the part of the outline that is new is given to
 }
 function ownerFor(shape, z) { // the space whose floor at z holds most of the shape
   let best = null, ba = 1e-6;
-  for (const S of spaces) for (const l of statsOf(S).levels) {
+  for (const S of realSpaces()) for (const l of statsOf(S).levels) {
     if (!near2(l.z, z)) continue;
     let a = 0; try { const g = levelGeom(shapeOf(S).faces, l); a = g.length ? polyAreaPC(PC.intersection(shape, g)) : 0; } catch (e) { /* none */ }
     if (a > ba) { ba = a; best = S.id; }
@@ -3752,7 +3795,7 @@ function ownerFor(shape, z) { // the space whose floor at z holds most of the sh
 function syncRooms() {
   if (!rooms.length) { captureRef(); return; }
   let changed = false;
-  for (const S of spaces) {
+  for (const S of realSpaces()) {
     const d = shapeOf(S), old = roomRef.get(S.id), key = d.key + '|' + fhOf(S);
     if (!old) { changed = true; continue; }
     if (old.key === key) continue;
@@ -3768,7 +3811,7 @@ function syncRooms() {
       r.z = st.levels[k].z;
     }
   }
-  if (roomRef.size !== spaces.length) changed = true;
+  if (roomRef.size !== realSpaces().length) changed = true;
   if (changed) {
     for (const r of rooms) if (!byId(r.owner)) { const o = ownerFor(r.mp, r.z); if (o != null) r.owner = o; }
     for (const r of rooms) r._s = null;
@@ -3901,7 +3944,7 @@ function setFloor2(z) { v2.z = z; v2.sel = new Set(); v2.draw = null; fit2(); re
 function setMode(m) {
   const on = m === '2d';
   if (on === v2.on) return;
-  if (on && !spaces.length) { status('Draw the massing in 3D first: the rooms are carved out of its floors.', true); return; }
+  if (on && !realSpaces().length) { status('Draw the massing in 3D first: the rooms are carved out of its floors.', true); return; }
   cancelAction(); exitEdit(); closePops(); showTypesPop(false);
   clearLandSel(); v2.on = on; viewEl.classList.toggle('v2on', on); c2.hidden = !on;
   for (const b of $('vmode').children) b.classList.toggle('on', b.dataset.m === m);
